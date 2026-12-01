@@ -98,7 +98,7 @@ declare schema main
 						)
 			)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( SigningNonce text null, InviteSlotCid text null, InviteSignature text null, Tid int );
 	-- Tid is assumed to be a unique transaction identifier that ensures that an update can''t be repeated with the same credentials. Provided internally, not by the user
 
@@ -205,7 +205,7 @@ declare schema main
 						)
 				)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( SigningNonce text null, InviteSlotCid text null, InviteSignature text null, Tid int );
 
 	-- An officer who holds the administration-revision scope ('rad') in the CURRENT administration stops ONE
@@ -274,7 +274,7 @@ declare schema main
 		),
 		constraint CantUpdate check on update (false),
 		constraint CantDelete check on delete (false)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( UserKey text null, Signature text null, now datetime );
 
 	view CurrentAdmin as
@@ -365,7 +365,7 @@ declare schema main
 						)
 				)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( SigningNonce text null, InviteSlotCid text null, InviteSignature text null, Tid int );
 
 	index OfficerUser on Officer(UserId); -- include (Scopes)
@@ -432,7 +432,7 @@ declare schema main
 					and SignatureValid(new.Digest, new.Signature, new.SignerKey)
 				)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( now datetime, IsSignerKeyValid boolean, IsPlaceholderSignature boolean );
 
 	index AdminSigningDigest on AdminSigning (Digest);
@@ -489,7 +489,7 @@ declare schema main
 		-- PK), so there is nothing on the row itself for SignatureValid() to re-verify — the threshold
 		-- boolean IS the real value being gated.
 		constraint SignatureValid check (context.IsSignatureValid = true)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( IsSignatureValid boolean );
 
 	table ProposedNetwork (
@@ -589,7 +589,7 @@ declare schema main
 		-- 				where T.Id = new.TaskId and T.IsCompleted = false
 		-- 	)
 		-- )
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( UserId text, UserKey text, Signature text, Tid int, now datetime, IsUserValid boolean );
 
 	table ProposedAdmin (
@@ -617,7 +617,7 @@ declare schema main
 			)
 		),
 		constraint UserValid check (context.IsUserValid = true)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( UserId text, UserKey text, Signature text, Tid int, now datetime, IsUserValid boolean );
 
 	table ProposedOfficer (
@@ -640,7 +640,7 @@ declare schema main
 		constraint CantDelete check on delete (false),
 		constraint ScopesValid check (not exists (select 1 from json_each(Scopes) where value not in (select Code from Scope))),
 		constraint UserValid check (context.IsUserValid = true)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( UserId text, UserKey text, Signature text, Tid int, now datetime, IsUserValid boolean );
 
 	-- Possibly remove, since users must be associated with a keyholer or officer
@@ -660,7 +660,7 @@ declare schema main
 		-- TODO: re-enable when ProposedOfficerUser's role is decided (currently "possibly remove" per the table comment).
 		-- Original (broken) body referenced PA.AdminRevision / PA.UserId / PA.SignerKey / PA.Signature which do not exist on ProposedOfficer.
 		constraint SignatureValid check (true)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( now datetime );
 
 	view InviteType as
@@ -769,7 +769,7 @@ declare schema main
 		-- cast(...as text) required: json_extract's JSON-typed return is not directly
 		-- =-comparable to a bare TEXT literal (36-01 Probe 3b finding).
 		constraint SlotCidValid check ( cast(json_extract(cid_decode(SlotCid), '$.codec') as text) = 'raw' )
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( IsSigningValid boolean, IsSignatureValid boolean );
 
 	-- Append-only withdrawal marker for a pending InviteSlot (SURF-03, D-06).
@@ -1188,7 +1188,7 @@ declare schema main
 		constraint ElectionIdValid check on insert, update (exists (select 1 from Election E where E.Id = new.ElectionId)),
 		constraint AuthorityIdValid check on insert, update (exists (select 1 from Authority A where A.Id = new.AuthorityId)),
 		constraint UserValid check (context.IsUserValid = true)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( UserId text, UserKey text, Signature text, Tid int, now datetime, IsUserValid boolean );
 
 	table Question (
@@ -1347,7 +1347,7 @@ declare schema main
 						where B.ElectionId = new.ElectionId and B.ElectionRevision = new.ElectionRevision and B.UserId = new.UserId
 				)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( SigningNonce text null, InviteSlotCid text null, InviteSignature text null, Tid int );
 
 	-- 62-02 (D-13, D-16, D-19, D-26): the keyholder DKG/key-loop schema -- KeyholderDkgBinding,
@@ -1863,7 +1863,7 @@ declare schema main
 			not exists (select 1 from Task T where T.Id = old.TaskId)
 				or exists (select 1 from Task T where T.Id = old.TaskId and T.IsCompleted = true)
 		)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( Tid int );
 
 	index BallotSignatureTaskBallot on BallotSignatureTaskExtension (BallotId);
@@ -3626,7 +3626,7 @@ declare schema main
 		)),
 		constraint NoUpdate check on update (false),
 		constraint NoDelete check on delete (false)
-	);
+	) with tags ("optimystic.network_watch" = true);
 
 	table ElectionCertification (
 		ElectionId text, -- references Election.Id
@@ -3659,7 +3659,7 @@ declare schema main
 		)),
 		constraint NoUpdate check on update (false),
 		constraint NoDelete check on delete (false)
-	)
+	) with tags ("optimystic.network_watch" = true)
 		with context ( SigningNonce text, Tid int );
 
 	table ElectionTally (
