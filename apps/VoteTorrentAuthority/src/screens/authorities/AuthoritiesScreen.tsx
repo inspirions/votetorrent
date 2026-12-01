@@ -15,6 +15,7 @@ import { globalStyles } from "../../theme/styles";
 import { InlineError } from "../../components/InlineError";
 import { PeerReadUnavailableNotice } from "../../components/PeerReadUnavailableNotice";
 import { classifyPeerReadFailure } from "../../engines/peer-read-unavailable";
+import { useStrandChanges } from "../../hooks/useStrandChanges";
 
 export default function AuthoritiesScreen() {
 	const { t } = useTranslation();
@@ -98,6 +99,11 @@ export default function AuthoritiesScreen() {
 			loadAuthorities();
 		}, [loadAuthorities])
 	);
+
+	// A new or renamed authority appears while the list is on screen.
+	useStrandChanges(["App.Authority", "App.ProposedAuthority"], () => {
+		loadAuthorities();
+	}, "authority-list");
 
 	const handlePinToggle = useCallback(
 		async (authority: Authority) => {

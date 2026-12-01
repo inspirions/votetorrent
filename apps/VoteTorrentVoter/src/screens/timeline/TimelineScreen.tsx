@@ -45,6 +45,7 @@ import {SavedVoteNotice} from '../../components/SavedVoteNotice';
 // D-02's election-identity rule now lives in engines/election-read.ts (shared with the Home and
 // Ballot reads); re-exported here so existing importers keep resolving it from this module.
 import {pickElectionId} from '../../engines/election-read';
+import {useStrandChanges} from '../../hooks/useStrandChanges';
 export {pickElectionId};
 
 export interface HeaderDateRangeParts {
@@ -149,6 +150,14 @@ export default function TimelineScreen() {
 
 	const [state, setState] = useState<ScreenState>({kind: 'loading'});
 	const [reloadNonce, setReloadNonce] = useState(0);
+	// Strand changes re-run the reads below while the screen is shown, not only on the next focus: the
+	// election's own revision or ballots (the timeline read), a decision on this voter's registration, and a
+	// vote block naming this voter (the saved-vote line).
+	const [registrationTick, setRegistrationTick] = useState(0);
+	const [voteTick, setVoteTick] = useState(0);
+	useStrandChanges(['App.Election', 'App.ElectionRevision', 'App.Ballot', 'App.ElectionKey'], () => setReloadNonce(n => n + 1), 'voter-timeline-election');
+	useStrandChanges(['App.RegistrationDecision', 'App.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-timeline-registration');
+	useStrandChanges(['App.VoteBlock', 'App.VoteBlockVoter'], () => setVoteTick(n => n + 1), 'voter-timeline-votes');
 	// D-06/D-23 (59-09): the registrationEnds row's status panel. `electionId` is captured
 	// separately from `state` so the registration-status effect below can depend on it without
 	// re-running every time `nowMs` changes (the registration read carries no clock dependency at
@@ -293,7 +302,7 @@ export default function TimelineScreen() {
 			return () => {
 				live = false;
 			};
-		}, [getEngine, resolvedElectionId]),
+		}, [getEngine, resolvedElectionId, registrationTick]),
 	);
 
 	// Separate from the timeline read above: re-run on every focus so a save made in the Ballot
@@ -321,7 +330,7 @@ export default function TimelineScreen() {
 			return () => {
 				live = false;
 			};
-		}, [getEngine, seededElectionId, resolvedElectionId, readSharedNowMs]),
+		}, [getEngine, seededElectionId, resolvedElectionId, readSharedNowMs, voteTick]),
 	);
 
 	if (state.kind === 'indeterminate') {

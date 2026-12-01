@@ -11,6 +11,7 @@ import { globalStyles } from "../../theme/styles";
 import { InlineError } from "../../components/InlineError";
 import { PeerReadUnavailableNotice } from "../../components/PeerReadUnavailableNotice";
 import { classifyPeerReadFailure } from "../../engines/peer-read-unavailable";
+import { useStrandChanges } from "../../hooks/useStrandChanges";
 import { ElectionDetailsBlock } from "./components/ElectionDetailsBlock";
 import { ElectionTimelineList } from "./components/ElectionTimelineList";
 import { ChipButton } from "../../components/ChipButton";
@@ -153,6 +154,16 @@ export default function ElectionDetailsScreen() {
 		}, [loadElectionDetails])
 	);
 
+	// Re-read while on screen when the election, its revisions or its keyholders change (another officer's
+	// revision, a keyholder accepting), not only on the next focus.
+	useStrandChanges(
+		["App.Election", "App.ElectionRevision", "App.ProposedElectionRevision", "App.Keyholder", "App.InviteResult"],
+		() => {
+			loadElectionDetails(() => mountedRef.current);
+		},
+		"authority-election-details",
+	);
+
 	const retryElectionDetails = useCallback(() => {
 		setDetailsError("");
 		loadElectionDetails(() => mountedRef.current);
@@ -224,6 +235,15 @@ export default function ElectionDetailsScreen() {
 				active = false;
 			};
 		}, [loadBallots])
+	);
+
+	// Re-read the ballots and their Proposed/Confirmed badges when a ballot or a signature on one lands.
+	useStrandChanges(
+		["App.Ballot", "App.ProposedBallot", "App.AdminSigning", "App.AdminSignature", "App.BallotSignatureTaskExtension", "App.Task"],
+		() => {
+			loadBallots(() => mountedRef.current);
+		},
+		"authority-election-ballots",
 	);
 
 	const retryBallots = useCallback(() => {

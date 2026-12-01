@@ -41,6 +41,7 @@ import {RegistrationConfirmationCodeCard} from './RegistrationConfirmationCodeCa
 import type {RegistrationStackParamList} from '../../navigation/types';
 import {RegistrationCard} from '../../components/RegistrationCard';
 import {NetworkHeader} from '../../components/NetworkHeader';
+import {useStrandChanges} from '../../hooks/useStrandChanges';
 
 type RegistrationNavigationProp = NativeStackNavigationProp<
 	RegistrationStackParamList,
@@ -72,6 +73,10 @@ export default function RegistrationScreen() {
 	const {t: tJoin} = useTranslation('join');
 
 	const [codeAvailability, setCodeAvailability] = useState<RegistrationCodeAvailability | null>(null);
+	// A decision on this voter's registration re-reads the status card while the screen is shown (not the code
+	// card: re-running it would hide a code the voter chose to reveal).
+	const [registrationTick, setRegistrationTick] = useState(0);
+	useStrandChanges(['App.RegistrationDecision', 'App.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-registration');
 	// Explicit, voter-initiated reveal (D-23/D-45) — set only by the showAgainLink tap below, and
 	// cleared on blur so a return visit is a fresh, un-revealed state, never a stale one.
 	const [revealed, setRevealed] = useState<RegistrationCodeAvailability | null>(null);
@@ -115,7 +120,7 @@ export default function RegistrationScreen() {
 				cancelled = true;
 			};
 			// eslint-disable-next-line react-hooks/exhaustive-deps
-		}, [getEngine]),
+		}, [getEngine, registrationTick]),
 	);
 
 	const retryInFlightRef = useRef(false);

@@ -328,7 +328,7 @@ export { TallyPublicationEngine } from './tally/index.js'
 export type { TallyPublisher, PublishTallyOutcome, PublishedTally, BlockCoverage } from './tally/index.js'
 // Reactivity: screens subscribe to strand table changes (cadre-core watchTables) through one hub.
 export { StrandChangeHub, STRAND_CHANGE_BACKSTOP_MS } from './reactivity/index.js'
-export type { StrandChangeSource, StrandTableWatch, StrandChangeSubscribeOptions } from './reactivity/index.js'
+export type { StrandChangeSource, StrandTableWatch, StrandChangeSubscribeOptions, StrandChangeTraceEvent } from './reactivity/index.js'
 // Phase 65 Plan 09 (D-61/D-52): the block tree (R5), voter slice checks (R6), comprehensive block
 // validation (R7) and tally tree (R8), re-exported by name (never `export *`). This is the Voter's engine
 // port for these checks; no screen calls it yet. Mirrors the exact name list on src/blocks/index.ts. R6-R8

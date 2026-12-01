@@ -28,6 +28,7 @@ function createDeviceSigner(displayName: string): Promise<SignCallback> {
 	return (require("../../../engines/device-signer") as typeof import("../../../engines/device-signer")).createDeviceSigner(displayName) as Promise<SignCallback>;
 }
 import { useDeviceSigningErrorHandler } from "../../../hooks/useDeviceSigningErrorHandler";
+import { useStrandChanges } from "../../../hooks/useStrandChanges";
 import type { CurrentOfficerScopesResult } from "../../../hooks/useCurrentOfficerScopes";
 
 /**
@@ -88,6 +89,9 @@ export function CertificationSection({ electionEngine, authorityId, authorityNam
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	// Another authority's certification, or a co-signature on a proposal, appears while the section is shown.
+	useStrandChanges(["App.ElectionCertification", "App.ElectionCertificationProposal"], () => void load(), "authority-certifications");
 
 	if (typeof electionEngine.getCertifications !== "function" || certifications === undefined) return null;
 

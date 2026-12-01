@@ -30,6 +30,7 @@ import { useKeyboardInset } from "../../hooks/useKeyboardInset";
 import { PendingAdminChangeCard } from "../../components/PendingAdminChangeCard";
 import { useAdminChangeCancel } from "./useAdminChangeCancel";
 import { AuthorityPresenceNotice } from "../../components/AuthorityPresenceNotice";
+import { useStrandChanges } from "../../hooks/useStrandChanges";
 
 /** Shape the (forthcoming) real authority engine will provide for invited authorities. */
 type InvitedAuthority = { name: string; status: "sent" | "unsent" };
@@ -318,6 +319,13 @@ export default function AuthorityDetailsScreen() {
 			}
 			setReloadNonce((n) => n + 1);
 		}, [])
+	);
+
+	// Another officer's signature, proposal or cancellation re-reads the administration while it is shown.
+	useStrandChanges(
+		["App.Admin", "App.Officer", "App.ProposedAdmin", "App.ProposedOfficer", "App.ProposedOfficerUser", "App.AdminSigning", "App.AdminSignature", "App.AdminCancellation"],
+		() => setReloadNonce((n) => n + 1),
+		"authority-administration",
 	);
 
 	// D-05: Cancel change for a current rad holder, one prompt. Success re-reads through the

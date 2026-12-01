@@ -21,6 +21,7 @@ import {
 	closesRequestIdOf,
 	isRegistrationStaleCloseError,
 	loadRegistrationApproval,
+	readRegistrationRequestStatus,
 	recordRegistrationRejectVote,
 	refuseRegistrationRequest,
 	registrationApprovalErrorCode,
@@ -39,6 +40,7 @@ import { createDeviceSigner } from "../../engines/device-signer";
 import { resolveAuthorityKeyVault } from "../../engines/key-vault";
 import { useDeviceSigningErrorHandler } from "../../hooks/useDeviceSigningErrorHandler";
 import { useCurrentOfficerScopes } from "../../hooks/useCurrentOfficerScopes";
+import { useStrandChanges } from "../../hooks/useStrandChanges";
 import {
 	KNOWN_REQUEST_FIELD_LABEL_KEYS,
 	REGISTRATION_REQUEST_STATUS_META,
@@ -417,6 +419,27 @@ export default function RegistrationRequestApprovalScreen() {
 		// `t` is intentionally not a dependency: a locale change must not re-run the engine reads.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [requestId, getEngine, reloadNonce]);
+
+	// Another officer deciding THIS request (or its session closing) re-reads the screen. A full reload
+	// resets the checklist the officer is ticking, so a change elsewhere in the tables (any other request's
+	// decision) only costs one status read and leaves the screen alone.
+	const shownStatusRef = useRef<string | undefined>(undefined);
+	shownStatusRef.current = read?.status;
+	useStrandChanges(
+		["App.RegistrationRequest", "App.RegistrationDecision"],
+		async () => {
+			if (submittingRef.current || shownStatusRef.current === undefined) return;
+			try {
+				const latest = await readRegistrationRequestStatus({ getEngine, requestId });
+				if (!unmountedRef.current && latest !== undefined && latest !== shownStatusRef.current) {
+					setReloadNonce((n) => n + 1);
+				}
+			} catch {
+				// The next focus or Try Again re-reads; a background status check never shows an error.
+			}
+		},
+		"authority-registration-approval",
+	);
 
 	// Derived values (D-44 / D-11 / D-49): the data terms of the Approve and Reject `disabled`
 	// expressions come from the shared workflow, so the CLI refuses on exactly the conditions an

@@ -25,6 +25,7 @@ import { KeyboardAvoidingScreen } from "../../components/KeyboardAvoidingScreen"
 import { findAuthorityName } from "../../utils/findAuthorityName";
 import { KEYHOLDER_POLICY_ERROR_KEY } from "./keyholder-policy";
 import { resolveElectionTimeline, resolveElectionTimelineForDate, CREATE_FALLBACK_DAYS } from "./resolve-election-timeline";
+import { diagnosticTrace } from "../../utils/diagnosticTrace";
 
 // Phase 9 plan 09-12 (ELECUI-03) — Single-scroll New Election form.
 // Phase 20 plan 20-06 (EUI-02, EUI-03) — type radio + per-field inline validation.
@@ -235,6 +236,8 @@ export function CreateElectionScreen() {
 				applyElectionRefusal(result.refusal);
 				return;
 			}
+			// Diagnostic (every build): pairs with the `[elections-load] focus` line the list logs on return.
+			diagnosticTrace(`[elections-create] ok questions=${result.defaultQuestions}`);
 		} catch (err) {
 			console.warn("createElection error:", err);
 			const outcome = handleDeviceSigningError(err);

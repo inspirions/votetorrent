@@ -127,6 +127,18 @@ describe('D-12 threshold scope coverage audit', () => {
         expect(scope).to.equal('vrg')
         continue
       }
+      if (signatureType === 'certification') {
+        // Schema version 3: this type's extension is the ElectionCertificationProposal row itself,
+        // joined by SigningNonce in Task.ExtensionExists; the proposal's session must be 'mel'.
+        expect(qsql, "A2: Task.ExtensionExists must join the certification proposal row").to.include(
+          "SignatureType = 'certification' and exists (select 1 from ElectionCertificationProposal CP where CP.SigningNonce = new.SigningNonce)"
+        )
+        const start = qsql.indexOf('table ElectionCertificationProposal (')
+        const proposalBlock = qsql.slice(start, qsql.indexOf('\n\ttable ', start + 1))
+        expect(proposalBlock, "A2: the certification proposal must be signed under 'mel'").to.match(/select 1 from AdminSigning A[\s\S]*?A\.Scope = 'mel'/)
+        expect(scope).to.equal('mel')
+        continue
+      }
       const extName = Object.keys(expectedMap).find((n) => expectedMap[n]!.signatureType === signatureType)
       expect(extName, `A2: no extension table found for SIGNATURE_TYPE_SCOPE['${signatureType}']`).to.not.be.undefined
       expect(expectedMap[extName!]!.scope, `A2: schema scope for '${signatureType}' must equal the helper's scope`).to.equal(scope)

@@ -123,6 +123,7 @@ import {errorClassName} from '../../utils/errorClassName';
 import {IdentityRecoveryView} from '../../components/IdentityRecoveryView';
 import type {RegistrationStackParamList} from '../../navigation/types';
 import {trackCommits, useActionShareState, useCommitShareTracker} from '../../hooks/useCommitShare';
+import {useStrandChanges} from '../../hooks/useStrandChanges';
 
 type ConfirmationNavigationProp = NativeStackNavigationProp<RegistrationStackParamList, 'Confirmation'>;
 
@@ -360,6 +361,13 @@ export default function ConfirmationScreen() {
 	// D-100: while pending, read the authoritative registration status on focus and every 10 s for
 	// at most 10 min (wall clock). Read-only device key (never provisionDeviceKey, which rotates the
 	// Android key). Stops on 'registered', on blur and on unmount.
+	// The poll stays as the fallback; a decision landing on the strand reads at once (readOutcomeNowRef).
+	const readOutcomeNowRef = useRef<(() => void) | undefined>(undefined);
+	useStrandChanges(
+		['App.RegistrationDecision', 'App.RegistrationRequest'],
+		() => readOutcomeNowRef.current?.(),
+		'voter-registration-outcome',
+	);
 	useFocusEffect(
 		useCallback(() => {
 			if (!isPending || registrationOutcome === 'registered') return;
@@ -389,6 +397,7 @@ export default function ConfirmationScreen() {
 				}
 			};
 			setOutcomePollExpired(false);
+			readOutcomeNowRef.current = () => void read();
 			void read();
 			interval = setInterval(() => {
 				if (Date.now() - startedAt >= OUTCOME_POLL_MAX_MS) {
@@ -400,6 +409,7 @@ export default function ConfirmationScreen() {
 			}, OUTCOME_POLL_INTERVAL_MS);
 			return () => {
 				cancelled = true;
+				readOutcomeNowRef.current = undefined;
 				stop();
 			};
 			// eslint-disable-next-line react-hooks/exhaustive-deps

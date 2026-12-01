@@ -21,6 +21,7 @@ import { InlineError } from "../../components/InlineError";
 import { PeerReadUnavailableNotice } from "../../components/PeerReadUnavailableNotice";
 import { classifyPeerReadFailure } from "../../engines/peer-read-unavailable";
 import { useStrandChanges } from "../../hooks/useStrandChanges";
+import { diagnosticTrace } from "../../utils/diagnosticTrace";
 
 /**
  * ElectionsScreen — three stacked sections per Phase 9 D-13:
@@ -32,6 +33,9 @@ import { useStrandChanges } from "../../hooks/useStrandChanges";
  * The hand-rolled chevron + state previously used for the history section has
  * been replaced with the shared CollapsibleSection primitive.
  */
+/** What started a load, for the `[elections-load]` diagnostic line. */
+type ElectionsLoadTrigger = "mount" | "focus" | "change" | "retry";
+
 export const ElectionsScreen = () => {
 	const { getEngine, hasNetwork } = useApp();
 	const navigation = useNavigation<NavigationProp>();
@@ -73,8 +77,11 @@ export const ElectionsScreen = () => {
 	// A superseded failure resolves silently instead of rejecting.
 	const startedLoadRef = useRef(0);
 	const appliedLoadRef = useRef(0);
-	const loadElections = useCallback(async () => {
+	// Diagnostic trace (every build, tester APKs are release builds): one `[elections-load]` line per load
+	// with what started it, its sequence number, row counts and whether it applied. Counts only, never rows.
+	const loadElections = useCallback(async (trigger: ElectionsLoadTrigger) => {
 		const seq = ++startedLoadRef.current;
+		const started = Date.now();
 		const claim = (): boolean => {
 			if (seq < appliedLoadRef.current) return false;
 			appliedLoadRef.current = seq;
@@ -86,10 +93,18 @@ export const ElectionsScreen = () => {
 			engine = await getEngine<IElectionsEngine>("elections");
 			rows = await Promise.all([engine.getElections(), engine.getProposedElections(), engine.getElectionHistory()]);
 		} catch (error) {
-			if (!claim()) return;
+			const applied = claim();
+			diagnosticTrace(
+				`[elections-load] ${trigger} seq=${seq} failed=${error instanceof Error ? error.name : typeof error} ms=${Date.now() - started} applied=${applied}`
+			);
+			if (!applied) return;
 			throw error;
 		}
-		if (!claim()) return;
+		const applied = claim();
+		diagnosticTrace(
+			`[elections-load] ${trigger} seq=${seq} current=${rows[0].length} proposed=${rows[1].length} history=${rows[2].length} ms=${Date.now() - started} applied=${applied}`
+		);
+		if (!applied) return;
 		setElectionsEngine(engine);
 		setElections(rows[0]);
 		setProposedElections(rows[1]);
@@ -100,7 +115,7 @@ export const ElectionsScreen = () => {
 	}, [getEngine]);
 
 	const retryLoad = useCallback(() => {
-		loadElections().catch(reportLoadFailure);
+		loadElections("retry").catch(reportLoadFailure);
 	}, [loadElections, reportLoadFailure]);
 
 	useEffect(() => {
@@ -115,7 +130,7 @@ export const ElectionsScreen = () => {
 		async function initializeElectionsEngine() {
 			if (!hasNetwork) return;
 			try {
-				await loadElections();
+				await loadElections("mount");
 			} catch (error) {
 				console.warn("Error loading elections:", error);
 				reportLoadFailure(error);
@@ -129,7 +144,7 @@ export const ElectionsScreen = () => {
 	useStrandChanges(
 		["App.Election", "App.ProposedElection", "App.ElectionRevision", "App.ProposedElectionRevision", "App.Ballot"],
 		() => {
-			if (hasNetwork) loadElections().catch(reportLoadFailure);
+			if (hasNetwork) loadElections("change").catch(reportLoadFailure);
 		},
 		"authority-elections",
 	);
@@ -141,7 +156,7 @@ export const ElectionsScreen = () => {
 			async function reloadElections() {
 				if (!hasNetwork) return;
 				try {
-					await loadElections();
+					await loadElections("focus");
 				} catch (error) {
 					console.warn("Error reloading elections on focus:", error);
 					reportLoadFailure(error);

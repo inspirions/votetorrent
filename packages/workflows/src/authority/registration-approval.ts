@@ -174,6 +174,21 @@ export interface LoadRegistrationApprovalInput {
 }
 
 /**
+ * The request's status alone ('p', 'a' or 'r'), for a screen deciding whether a strand change touched
+ * THIS request before it pays for a full {@link loadRegistrationApproval} (which resets what the officer
+ * has ticked). Undefined when the request is unknown or the read fails; never throws.
+ */
+export async function readRegistrationRequestStatus(input: { getEngine: GetEngine, requestId: string }): Promise<string | undefined> {
+  try {
+    const reg = await input.getEngine<IRegistrationEngine>('registration')
+    const r = await reg.getRegistrationRequest(input.requestId)
+    return r?.status
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * The screen's `load()`. Never throws. Read order: the request (undefined is `not-found`), the prior
  * rejections (D-06: a failure is surfaced and blocks Approve, because nothing rendered would read as
  * "no prior rejections"), the duplicate closure (D-44), the likely duplicates (only for a pending
