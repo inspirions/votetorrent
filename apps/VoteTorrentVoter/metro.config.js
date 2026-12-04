@@ -183,7 +183,18 @@ const nobleSha256Redirect = createNobleSha256Redirect(projectRoot);
 // Wrap resolveRequest to apply the @multiformats/multiaddr/convert redirect, the tslib
 // CJS UMD redirect, the noble sha256 redirect, and the @libp2p/crypto browser rewrite.
 const upstreamResolveRequest = merged.resolver.resolveRequest;
+// One copy of react and react-native in the bundle. packages/attestation-native and
+// packages/vote-engine carry their own nested node_modules/react(-native) (devDependencies), and a
+// package import resolved there bundled a SECOND react-native. Once attestation-native's background
+// hold ran at start-up (index.js), that second copy executed and start-up failed ("property is not
+// writable", then "<app> has not been registered"). Resolve both, and their subpaths, as if imported
+// from the app itself.
+const SINGLETON_PACKAGES = ["react", "react-native"];
+const appEntry = path.join(projectRoot, "index.js");
 merged.resolver.resolveRequest = (context, moduleName, platform) => {
+	if (SINGLETON_PACKAGES.some((name) => moduleName === name || moduleName.startsWith(name + "/"))) {
+		context = { ...context, originModulePath: appEntry };
+	}
 	if (moduleName === "@multiformats/multiaddr/convert") {
 		return { type: "sourceFile", filePath: multiaddrConvertV12 };
 	}
