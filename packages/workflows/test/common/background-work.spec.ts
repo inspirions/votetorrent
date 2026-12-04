@@ -140,6 +140,47 @@ describe('holdWhileUnshared', () => {
     expect(held).to.deep.equal([])
   })
 
+  it('waits only for commits another member is owed when the source says how many (awaitedCount)', () => {
+    // 2026-12-04: a commit on a cohort of this phone alone (a founder before anyone joins, the debug
+    // Voter's seeded network) is followed but owed to nobody; waiting for it held the phone 30 min.
+    const held: string[] = []
+    setBackgroundWorkPort({ hold: (r) => { held.push(r); return () => { held.splice(held.lastIndexOf(r), 1) } } })
+    const listeners = new Set<() => void>()
+    const src = {
+      unsharedCount: 0,
+      unfollowedCount: 0,
+      awaitedCount: 0,
+      subscribe (l: () => void) {
+        listeners.add(l)
+        return () => { listeners.delete(l) }
+      },
+      set (unshared: number, awaited: number) {
+        src.unsharedCount = unshared
+        src.awaitedCount = awaited
+        for (const l of [...listeners]) l()
+      },
+    }
+    const stop = holdWhileUnshared(src)
+    src.set(2, 0)
+    expect(held, 'unshared commits nobody is owed take no hold').to.deep.equal([])
+    src.set(3, 1)
+    expect(held, 'a commit owed to an unreachable member does').to.deep.equal(['share-changes'])
+    src.set(2, 0)
+    expect(held, 'and it is let go once that one is held').to.deep.equal([])
+    stop()
+  })
+
+  it('without awaitedCount it waits for every followed unshared commit, as before', () => {
+    const held: string[] = []
+    setBackgroundWorkPort({ hold: (r) => { held.push(r); return () => { held.splice(held.lastIndexOf(r), 1) } } })
+    const src = fakeSource()
+    const stop = holdWhileUnshared(src)
+    src.set(2, 0)
+    expect(held).to.deep.equal(['share-changes'])
+    stop()
+    expect(held).to.deep.equal([])
+  })
+
   it('lets go after maxHoldMs with no change, and holds again on the next change', async () => {
     const held: string[] = []
     setBackgroundWorkPort({ hold: (r) => { held.push(r); return () => { held.splice(held.lastIndexOf(r), 1) } } })

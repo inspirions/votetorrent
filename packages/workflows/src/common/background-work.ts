@@ -75,6 +75,13 @@ export interface UnsharedCommitSource {
   readonly unsharedCount: number
   /** Of those, how many nothing will ever report reaching anyone (they would hold forever). */
   readonly unfollowedCount: number
+  /**
+   * Of those, how many are followed AND owed to another member. Leaves out commits on a cohort of
+   * this phone alone (a founder before anyone joins, the debug Voter's seeded network), which no
+   * member is waiting for. When present it is what the hold waits on; a source without it falls
+   * back to `unsharedCount - unfollowedCount`.
+   */
+  readonly awaitedCount?: number
   subscribe (listener: () => void): () => void
 }
 
@@ -84,8 +91,9 @@ export const UNSHARED_HOLD_MAX_MS = 30 * 60 * 1000
 /**
  * Holds background work while this phone has commits no other member holds yet (a released key share, a
  * registration decision, a vote), so a phone locked right after a write stays up until the write has
- * reached another member. Commits nothing will ever report are not waited for. A hold with no change for
- * `maxHoldMs` is let go, and taken again on the next change. Returns a stop function.
+ * reached another member. Commits nothing will ever report are not waited for, nor are commits no other
+ * member is owed (`awaitedCount`: a cohort of this phone alone). A hold with no change for `maxHoldMs` is
+ * let go, and taken again on the next change. Returns a stop function.
  */
 export function holdWhileUnshared (
   source: UnsharedCommitSource,
@@ -109,7 +117,9 @@ export function holdWhileUnshared (
 
   const check = (): void => {
     if (stopped) return
-    const waiting = Math.max(0, source.unsharedCount - source.unfollowedCount)
+    const waiting = typeof source.awaitedCount === 'number' && Number.isFinite(source.awaitedCount)
+      ? Math.max(0, source.awaitedCount)
+      : Math.max(0, source.unsharedCount - source.unfollowedCount)
     const changed = waiting !== lastWaiting
     lastWaiting = waiting
     if (waiting === 0) {
