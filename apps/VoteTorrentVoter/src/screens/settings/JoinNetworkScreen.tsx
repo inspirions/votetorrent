@@ -459,12 +459,15 @@ export default function JoinNetworkScreen({scanRequest = 0, active = true, onDon
 				{phase.kind === 'joining' ? (
 					<View testID="join-network-progress" style={styles.progress}>
 						<ActivityIndicator color={colors.primary} />
-						<Text testID="join-network-step" style={[styles.progressLabel, secondaryStyle]}>
-							{t(`step.${phase.step}`)}
-						</Text>
-						<Text testID="join-network-leave-app" style={[styles.progressLabel, secondaryStyle]}>
-							{t(Platform.OS === 'ios' ? 'leaveAppIos' : 'leaveAppAndroid')}
-						</Text>
+						{/* The hint sits under the step, not beside it: side by side they squeezed into two narrow columns. */}
+						<View style={styles.progressText}>
+							<Text testID="join-network-step" style={secondaryStyle}>
+								{t(`step.${phase.step}`)}
+							</Text>
+							<Text testID="join-network-leave-app" style={[styles.progressHint, secondaryStyle]}>
+								{t(Platform.OS === 'ios' ? 'leaveAppIos' : 'leaveAppAndroid')}
+							</Text>
+						</View>
 					</View>
 				) : (
 					<Pressable
@@ -594,9 +597,12 @@ const styles = StyleSheet.create({
 		alignItems: 'center',
 		minHeight: 44,
 	},
-	progressLabel: {
+	progressText: {
 		marginLeft: 12,
 		flexShrink: 1,
+	},
+	progressHint: {
+		marginTop: 4,
 	},
 	cta: {
 		marginTop: 16,
