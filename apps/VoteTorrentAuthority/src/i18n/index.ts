@@ -762,6 +762,12 @@ const resources = {
 				'Voters can scan the QR code in the VoteTorrent Voter app under Settings, Join a network, or paste the join code there. Publish the network fingerprint below through an official channel so voters can check it.',
 			voterInviteFingerprintHelp: "Voters see this fingerprint before they join. If it doesn't match the one you published, they should not join.",
 			voterInviteExpires: 'Valid until {{when}}',
+			voterInviteJoinTimeout: 'Phones joining with this code keep trying for up to {{count}} min.',
+			joinTimeoutTitle: 'Join timeout',
+			joinTimeoutHelp:
+				"How long a phone keeps trying to join this network before it gives up. Join codes you create on this phone carry it, so every phone joining with them waits the same time. Codes you already shared keep their time.",
+			joinTimeoutMinutes: '{{count}} min',
+			joinTimeoutSaveFailed: "The join timeout couldn't be saved. Try again.",
 			voterInviteCopy: 'Copy join code',
 			voterInviteShare: 'Share join code',
 			voterInviteCopied: 'Join code copied',
@@ -810,6 +816,8 @@ const resources = {
 			joinNetworkErrorUsedUp: 'This join code can no longer be used, so ask the election office for a new one.',
 			joinNetworkErrorNotAdmitted: 'The network did not accept this code, so ask the election office for a new one.',
 			joinNetworkErrorNoPeers: "We couldn't reach the network, so check your connection and try again.",
+			joinNetworkErrorUnreachable:
+				"The election office's phone didn't answer in time, so this phone hasn't joined yet. Make sure the officer's app is open and connected, then try again.",
 			joinNetworkErrorNotSynced: 'The network is taking too long to download, so check your connection and try again.',
 			joinNetworkErrorDigestMismatch: "This network doesn't match the join code, so this phone did not join it; ask the election office for a new code.",
 			joinNetworkErrorOpenFailed: "We couldn't open the network on this phone, so try again.",
@@ -2417,6 +2425,12 @@ const resources = {
 				'Los votantes pueden escanear el código QR en la aplicación VoteTorrent Voter, en Ajustes, Unirse a una red, o pegar allí el código de acceso. Publica la huella de la red que aparece abajo por un canal oficial para que los votantes puedan comprobarla.',
 			voterInviteFingerprintHelp: 'Los votantes ven esta huella antes de unirse. Si no coincide con la que publicaste, no deben unirse.',
 			voterInviteExpires: 'Válido hasta {{when}}',
+			voterInviteJoinTimeout: 'Los teléfonos que se unan con este código lo seguirán intentando hasta {{count}} min.',
+			joinTimeoutTitle: 'Tiempo para unirse',
+			joinTimeoutHelp:
+				'Cuánto tiempo sigue intentando un teléfono unirse a esta red antes de rendirse. Los códigos que crees en este teléfono lo llevan, así que todos los teléfonos que se unan con ellos esperan lo mismo. Los códigos que ya compartiste conservan su tiempo.',
+			joinTimeoutMinutes: '{{count}} min',
+			joinTimeoutSaveFailed: 'No se pudo guardar el tiempo para unirse. Inténtalo de nuevo.',
 			voterInviteCopy: 'Copiar código de acceso',
 			voterInviteShare: 'Compartir código de acceso',
 			voterInviteCopied: 'Código de acceso copiado',
@@ -2465,6 +2479,8 @@ const resources = {
 			joinNetworkErrorUsedUp: 'Este código de acceso ya no se puede usar, así que pide uno nuevo a la oficina electoral.',
 			joinNetworkErrorNotAdmitted: 'La red no aceptó este código, así que pide uno nuevo a la oficina electoral.',
 			joinNetworkErrorNoPeers: 'No pudimos conectar con la red, así que comprueba tu conexión e inténtalo de nuevo.',
+			joinNetworkErrorUnreachable:
+				'El teléfono de la oficina electoral no respondió a tiempo, así que este teléfono aún no se ha unido. Asegúrate de que la aplicación del funcionario esté abierta y conectada, y vuelve a intentarlo.',
 			joinNetworkErrorNotSynced: 'La red tarda demasiado en descargarse, así que comprueba tu conexión e inténtalo de nuevo.',
 			joinNetworkErrorDigestMismatch: 'Esta red no coincide con el código de acceso, así que este teléfono no se unió a ella; pide un código nuevo a la oficina electoral.',
 			joinNetworkErrorOpenFailed: 'No pudimos abrir la red en este teléfono, así que inténtalo de nuevo.',

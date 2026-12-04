@@ -37,7 +37,16 @@
  */
 import type { FoundingAnchor, INetworksEngine } from '@votetorrent/vote-core'
 import { retryOnceAfterSilentMember } from '../common/silent-member-retry.js'
-import { encodeNetworkJoinCode, excludeEdgeReaderMembers } from '@votetorrent/vote-engine/rn'
+import { DEFAULT_JOIN_TIMEOUT_MS, encodeNetworkJoinCode, excludeEdgeReaderMembers, isValidJoinTimeoutMs } from '@votetorrent/vote-engine/rn'
+
+export { DEFAULT_JOIN_TIMEOUT_MS, isValidJoinTimeoutMs }
+
+/**
+ * The join timeouts an officer can pick for a network (Network details). A code carries the pick, so
+ * every device joining from it keeps trying that long; the default is left off the code (see
+ * vote-engine join-code.ts), so a default code stays readable by older apps.
+ */
+export const JOIN_TIMEOUT_CHOICES_MS: readonly number[] = [2 * 60_000, DEFAULT_JOIN_TIMEOUT_MS, 10 * 60_000, 20 * 60_000, 30 * 60_000]
 
 /** cadre-core's row type, named in a type position only (cadre-core is never loaded here). */
 type CadrePeerRow = import('@serfab/cadre-core').CadrePeerRow
@@ -224,6 +233,11 @@ export async function createVoterJoinCode(args: {
   networkHash: string
   founder: { userId: string; signerKey: string }
   encodeInvitation: InvitationEncoder
+  /**
+   * The network's join timeout, carried in the code for every joining device. Omitted, or the
+   * default, leaves the field off the code.
+   */
+  joinTimeoutMs?: number
 }): Promise<VoterJoinCodeResult> {
   requireEncoder(args?.encodeInvitation)
   let anchor: FoundingAnchor
@@ -264,6 +278,9 @@ export async function createVoterJoinCode(args: {
     name: anchor.name,
     genesis: anchor.genesis,
     digest: anchor.digest,
+    ...(args.joinTimeoutMs !== undefined && args.joinTimeoutMs !== DEFAULT_JOIN_TIMEOUT_MS && isValidJoinTimeoutMs(args.joinTimeoutMs)
+      ? { joinTimeoutMs: args.joinTimeoutMs }
+      : {}),
   })
   return { code, fingerprint: anchor.fingerprint, expiresAt: minted.invitation.invite.expiresAt, networkName: anchor.name }
 }

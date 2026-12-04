@@ -62,6 +62,8 @@ export function joinFailureKey(reason: NetworkJoinFailureReason): string {
 			return 'error.invitationUsedUp';
 		case 'not-admitted':
 			return 'error.notAdmitted';
+		case 'unreachable':
+			return 'error.unreachable';
 		case 'no-peers':
 			return 'error.noPeers';
 		case 'not-synced':

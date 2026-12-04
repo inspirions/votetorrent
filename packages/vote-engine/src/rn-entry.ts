@@ -22,10 +22,10 @@ export { registerDbPlugins } from './database/initialize.js'
 export { registerVoteTorrentFunctions } from './database/initialize.js'
 export { NetworksEngine } from './networks/networks-engine.js'
 // Spike 100: a voter joins an authority's network from a join code.
-export { NETWORK_JOIN_CODE_PREFIX, NETWORK_JOIN_CODE_PREFIX_V2, CADRE_INVITATION_PREFIX_EXPECTED, encodeNetworkJoinCode, decodeNetworkJoinCode, looksLikeJoinCode } from './networks/join-code.js'
+export { NETWORK_JOIN_CODE_PREFIX, NETWORK_JOIN_CODE_PREFIX_V2, CADRE_INVITATION_PREFIX_EXPECTED, encodeNetworkJoinCode, decodeNetworkJoinCode, looksLikeJoinCode, MIN_JOIN_TIMEOUT_MS, MAX_JOIN_TIMEOUT_MS, isValidJoinTimeoutMs } from './networks/join-code.js'
 export type { NetworkJoinCode, NetworkJoinCodeDecodeResult, NetworkJoinCodeDecodeFailure } from './networks/join-code.js'
-export { joinNetwork } from './networks/network-join.js'
-export type { NetworkJoinNode, NetworkJoinOptions, NetworkJoinResult, NetworkJoinFailureReason, NetworkJoinStep } from './networks/network-join.js'
+export { joinNetwork, DEFAULT_JOIN_TIMEOUT_MS } from './networks/network-join.js'
+export type { NetworkJoinNode, NetworkJoinRedeemOptions, NetworkJoinOptions, NetworkJoinResult, NetworkJoinFailureReason, NetworkJoinStep } from './networks/network-join.js'
 export { NetworkEngine } from './network/network-engine.js'
 // Phones pass `createEdgeReaderRefusal().hook` as cadre-core's `strandCohortRefusal`, keeping strand peers
 // that declared themselves read-only edge readers out of write cohorts and coordinator choice.

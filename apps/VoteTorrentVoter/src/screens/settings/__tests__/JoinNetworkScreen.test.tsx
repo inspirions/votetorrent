@@ -214,11 +214,22 @@ describe('JoinNetworkScreen', () => {
 			expect(joinFailureKey('invitation-older-version')).toBe('olderCode');
 			expect(joinFailureKey('invitation-used-up')).toBe('error.invitationUsedUp');
 			expect(joinFailureKey('not-admitted')).toBe('error.notAdmitted');
+			expect(joinFailureKey('unreachable')).toBe('error.unreachable');
 			expect(joinFailureKey('no-peers')).toBe('error.noPeers');
 			expect(joinFailureKey('not-synced')).toBe('error.notSynced');
 			expect(joinFailureKey('digest-mismatch')).toBe('error.digestMismatch');
 			expect(joinFailureKey('open-failed')).toBe('error.openFailed');
 			expect(joinFailureKey('surprise' as NetworkJoinFailureReason)).toBe('error.generic');
+		});
+
+		it('a join that timed out with no answer says the office did not answer, never that the code was refused', async () => {
+			mockJoinNetwork.mockResolvedValue({ok: false, reason: 'unreachable', detail: 'JoinTimeoutError'});
+			render();
+			type(sample.text);
+			await pressJoin();
+			const shown = byId('join-network-error').props.children as string;
+			expect(shown).toContain("didn't answer in time");
+			expect(shown.includes('did not accept')).toBe(false);
 		});
 
 		it('a used-up code shows the neutral A4 sentence, never a hostile detail', async () => {

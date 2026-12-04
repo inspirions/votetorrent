@@ -443,6 +443,9 @@ const resources = {
 			'error.notAdmitted':
 				"The election authority's network did not accept this code. It may have been used up or withdrawn. Ask your election authority for a new one.",
 			'error.noPeers': "We couldn't reach the election authority's network. Check your connection and try again.",
+			// The join timeout ended with no member accepting or refusing: the officer refused nothing.
+			'error.unreachable':
+				"The election office's phone didn't answer in time, so this phone hasn't joined yet. Ask the election office to keep their app open and connected, then try again.",
 			'error.notSynced': 'The network is taking too long to download. Check your connection and try again.',
 			'error.digestMismatch':
 				"This network doesn't match the join code, so this phone did not join it. Ask your election authority for a new code.",
@@ -1000,6 +1003,8 @@ const resources = {
 			'error.notAdmitted':
 				'La red de la autoridad electoral no aceptó este código. Puede que se haya agotado o retirado. Pide uno nuevo a tu autoridad electoral.',
 			'error.noPeers': 'No pudimos conectar con la red de la autoridad electoral. Revisa tu conexión e inténtalo de nuevo.',
+			'error.unreachable':
+				'El teléfono de la oficina electoral no respondió a tiempo, así que este teléfono aún no se ha unido. Pide a la oficina electoral que mantenga su aplicación abierta y conectada, y vuelve a intentarlo.',
 			'error.notSynced': 'La red está tardando demasiado en descargarse. Revisa tu conexión e inténtalo de nuevo.',
 			'error.digestMismatch':
 				'Esta red no coincide con el código de acceso, así que este teléfono no se unió. Pide un código nuevo a tu autoridad electoral.',
