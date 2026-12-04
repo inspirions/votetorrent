@@ -80,6 +80,7 @@ import { readActiveNetworkHash } from "../../engines/pair-mint-host";
 import { readPairedBrowsers } from "../../engines/paired-browsers-store";
 import { deleteSharedQrImage, shareJoinCodeQrImage } from "../../engines/qr-share";
 import { QR_VIEW_CHROME_DP, qrViewTargetPx, tryBuildQrPanel } from "../networks/components/VoterInviteQrView";
+import { useBlocksRunnerPrompts } from "../../engines/prompt-blockers";
 
 /** How often a ready code checks whether the browser has redeemed its invitation. */
 export const PAIRING_USAGE_POLL_MS = 5_000;
@@ -928,6 +929,8 @@ function PairingQrBody({ code, officerName, networkName, fingerprint, onClose }:
 
 function PairingQrView(props: PairingQrViewProps) {
 	const { onClose } = props;
+	// A fingerprint dialog would open under this full-screen modal, unseen (prompt-blockers.ts).
+	useBlocksRunnerPrompts();
 	const handleRequestClose = useCallback(() => {
 		void deleteSharedQrImage();
 		onClose();

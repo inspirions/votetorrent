@@ -147,6 +147,9 @@ describe('host-loaded keyholder modules stay Node-loadable', () => {
 				'peer-read-unavailable.ts',
 			]
 				.map((f) => `packages/workflows/src/authority/${f}`)
+				// The drivers hold background work through the pure workflows seam (no platform import;
+				// a no-op under the CLI): see packages/workflows/src/common/background-work.ts.
+				.concat(['packages/workflows/src/common/background-work.ts'])
 				.sort()
 		);
 	});

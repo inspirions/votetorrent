@@ -70,14 +70,23 @@ jest.mock('@react-navigation/native', () => ({
 const KeyholderScreenModule = require('../KeyholderScreen');
 const KeyholderScreen = KeyholderScreenModule.default ?? KeyholderScreenModule.KeyholderScreen;
 
+// The page is a view of the app-level key-generation runner; each test starts with a fresh one.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const runnerModule = require('../../../engines/keyholder-dkg-runner') as typeof import('../../../engines/keyholder-dkg-runner');
+
+/** Lets the runner's chain (election read, watch, drive, view) settle; bounded, so a pending drive never hangs a test. */
+async function flushRunner() {
+  for (let i = 0; i < 25; i++) await Promise.resolve();
+}
+
+
 async function render() {
   let tr!: renderer.ReactTestRenderer;
   await renderer.act(async () => {
     tr = renderer.create(<KeyholderScreen />);
   });
   await renderer.act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushRunner();
   });
   return tr;
 }
@@ -104,6 +113,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  runnerModule.__resetKeyholderDkgRunnerForTests();
   jest.useFakeTimers();
   mockOfficerScopes = ['ik'];
   jest.clearAllMocks();

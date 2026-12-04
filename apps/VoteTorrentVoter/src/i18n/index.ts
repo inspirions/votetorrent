@@ -38,6 +38,16 @@ const resources = {
 			// gate (mirrors the authority app's SyncChip copy, `syncSyncing`).
 			syncSyncing: 'Syncing',
 			connectingToNetwork: 'Connecting to the network… This updates by itself once connected.',
+			// The ongoing notification while a long operation keeps running in the background (Android).
+			'background.channel': 'Background work',
+			'background.text': 'You can leave the app. It keeps working and this notice goes away when it is done.',
+			'background.network-join.title': 'Joining the election network…',
+			'background.registration.title': 'Sending your registration…',
+			'background.vote-send.title': 'Sending your vote…',
+			'background.share-changes.title': 'Sharing your changes with the network…',
+			'background.generic.title': 'Working in the background…',
+			'background.approval.title': 'Open VoteTorrent to approve',
+			'background.approval.text': 'A step needs your fingerprint or face. Open the app to continue.',
 			// Boot failure screens: translated copy only, raw engine text goes to the console.
 			'bootError.generic': "We couldn't open the voting network on this phone.",
 			// The network holds data this build's schema cannot be applied to (AppSchemaRefusedError).
@@ -437,6 +447,9 @@ const resources = {
 			'step.syncing': 'Downloading the network…',
 			'step.verifying': 'Checking the network matches the code…',
 			'step.done': 'Joined',
+			// Under the join progress: whether the voter can switch away while it runs.
+			leaveAppAndroid: 'You can leave the app while it joins. A notification shows until it is done.',
+			leaveAppIos: 'Keep the app open until it joins. If you leave, iPhone pauses the join after a few seconds.',
 			joinedTitle: 'You joined {{name}}',
 			doneButton: 'Done',
 			'error.invitationExpired': 'This join code has expired. Ask your election authority for a new one.',
@@ -649,6 +662,15 @@ const resources = {
 			unsharedChanges: 'Guardado en este teléfono, aún no en la red electoral: {{count}}',
 			syncSyncing: 'Sincronizando',
 			connectingToNetwork: 'Conectando con la red… Se actualizará solo al conectarse.',
+			'background.channel': 'Trabajo en segundo plano',
+			'background.text': 'Puedes salir de la app. Sigue trabajando y este aviso desaparece cuando termina.',
+			'background.network-join.title': 'Uniéndote a la red electoral…',
+			'background.registration.title': 'Enviando tu registro…',
+			'background.vote-send.title': 'Enviando tu voto…',
+			'background.share-changes.title': 'Compartiendo tus cambios con la red…',
+			'background.generic.title': 'Trabajando en segundo plano…',
+			'background.approval.title': 'Abre VoteTorrent para aprobar',
+			'background.approval.text': 'Un paso necesita tu huella o tu cara. Abre la app para continuar.',
 			'bootError.generic': 'No pudimos abrir la red de votación en este teléfono.',
 			'bootError.updateNeeded.title': 'Actualiza VoteTorrent para abrir esta red de votación',
 			'bootError.updateNeeded.body':
@@ -997,6 +1019,8 @@ const resources = {
 			'step.syncing': 'Descargando la red…',
 			'step.verifying': 'Comprobando que la red coincide con el código…',
 			'step.done': 'Unido',
+			leaveAppAndroid: 'Puedes salir de la app mientras se une. Verás una notificación hasta que termine.',
+			leaveAppIos: 'Mantén la app abierta hasta que se una. Si sales, el iPhone pausa la unión a los pocos segundos.',
 			joinedTitle: 'Te uniste a {{name}}',
 			doneButton: 'Listo',
 			'error.invitationExpired': 'Este código de acceso ha caducado. Pide uno nuevo a tu autoridad electoral.',

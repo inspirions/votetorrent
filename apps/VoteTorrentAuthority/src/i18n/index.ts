@@ -366,6 +366,23 @@ const resources = {
 			serveAuthorityFailed: "Couldn't change whether this phone serves the authority. Try again.",
 			keepScreenOnHint:
 				'Keeps this phone awake while the app is open, like an e-book reader, so the network can reach it. Keep at least one Authority phone open this way. Uses more battery; keep it on a charger.',
+			syncWhenLocked: 'Keep syncing when locked',
+			syncWhenLockedHint:
+				'While Keep screen on is on, this phone stays connected to the network when it is locked or you switch apps, so the other phones are not held up. Shows a notification while it runs. Uses more battery. Long tasks, such as key generation, keep running in the background on their own.',
+			// The ongoing notification while a long task keeps running in the background (Android).
+			backgroundChannel: 'Background work',
+			backgroundText: 'You can leave the app. It keeps working, and this notice goes away when it is done.',
+			backgroundTitleStayConnected: 'Keeping this phone connected to the network',
+			backgroundTitleServeAuthority: 'Serving your authority on the network',
+			backgroundTitlePeerSync: 'Syncing registrations…',
+			backgroundTitleRegistrationIntake: 'Receiving registrations…',
+			backgroundTitleKeyGeneration: 'Generating the election key…',
+			backgroundTitleKeyRelease: 'Releasing your key share…',
+			backgroundTitleResults: 'Publishing the results…',
+			backgroundTitleShareChanges: 'Sharing your changes with the network…',
+			backgroundTitleGeneric: 'Working in the background…',
+			backgroundApprovalTitle: 'Open VoteTorrent to approve',
+			backgroundApprovalText: 'A step needs your fingerprint or face. Open the app to continue.',
 			defaultUser: 'Default User',
 			connectDevice: 'Connect to existing user',
 			connect: 'Connect',
@@ -1589,7 +1606,10 @@ const resources = {
 				'Key generation needs a keyholder threshold of at least 2. Revise the election to require 2 or more keyholders.',
 			keyholderDkgStatusInProgress: 'Generating key material…',
 			keyholderDkgStatusComplete: 'Key generation complete',
-			keyholderDkgStayOnPage: 'Keep your screen on and stay on this page until key generation is complete. It moves on by itself; approve each fingerprint or Face ID request when asked.',
+			keyholderDkgRunsInBackground:
+				'Key generation keeps going by itself while you use other pages or other apps. When it needs your fingerprint or Face ID it asks; if the app is in the background, a notification asks you to open it.',
+			keyholderDkgRunsWhileOpen:
+				'Key generation keeps going by itself while you use other pages. Keep the app open until it is complete: iPhone pauses it a few seconds after you leave the app. Approve each fingerprint or Face ID request when asked.',
 			keyholderDkgStatusComplaint:
 				"A problem was found with another keyholder's data. Generation will restart.",
 			keyholderDkgStatusHeading: 'Key Generation',
@@ -2077,6 +2097,22 @@ const resources = {
 			serveAuthorityFailed: 'No se pudo cambiar si este teléfono atiende la autoridad. Inténtalo de nuevo.',
 			keepScreenOnHint:
 				'Mantiene este teléfono despierto mientras la app está abierta, como un lector de libros electrónicos, para que la red pueda llegar a él. Mantén al menos un teléfono de Autoridad abierto así. Usa más batería; déjalo cargando.',
+			syncWhenLocked: 'Seguir sincronizando con el teléfono bloqueado',
+			syncWhenLockedHint:
+				'Mientras Mantener la pantalla encendida está activado, este teléfono sigue conectado a la red cuando está bloqueado o cambias de app, para no retrasar a los demás teléfonos. Muestra una notificación mientras funciona. Usa más batería. Las tareas largas, como generar la clave, siguen en segundo plano por sí solas.',
+			backgroundChannel: 'Trabajo en segundo plano',
+			backgroundText: 'Puedes salir de la app. Sigue trabajando, y este aviso desaparece cuando termina.',
+			backgroundTitleStayConnected: 'Manteniendo este teléfono conectado a la red',
+			backgroundTitleServeAuthority: 'Atendiendo tu autoridad en la red',
+			backgroundTitlePeerSync: 'Sincronizando registros…',
+			backgroundTitleRegistrationIntake: 'Recibiendo registros…',
+			backgroundTitleKeyGeneration: 'Generando la clave de la elección…',
+			backgroundTitleKeyRelease: 'Liberando tu parte de la clave…',
+			backgroundTitleResults: 'Publicando los resultados…',
+			backgroundTitleShareChanges: 'Compartiendo tus cambios con la red…',
+			backgroundTitleGeneric: 'Trabajando en segundo plano…',
+			backgroundApprovalTitle: 'Abre VoteTorrent para aprobar',
+			backgroundApprovalText: 'Un paso necesita tu huella o tu cara. Abre la app para continuar.',
 			defaultUser: 'Usuario predeterminado',
 			connectDevice: 'Conectar a usuario existente', // Shortened so it fits on one line; no forced break.
 			connect: 'Conectar',
@@ -3270,7 +3306,10 @@ const resources = {
 				'La generación de clave necesita un umbral de al menos 2 custodios. Revisa la elección para requerir 2 o más custodios.',
 			keyholderDkgStatusInProgress: 'Generando material de clave…',
 			keyholderDkgStatusComplete: 'Generación de clave completa',
-			keyholderDkgStayOnPage: 'Mantén la pantalla encendida y permanece en esta página hasta que se complete la generación de la clave. Avanza sola; aprueba cada solicitud de huella digital o Face ID cuando se te pida.',
+			keyholderDkgRunsInBackground:
+				'La generación de la clave avanza sola mientras usas otras páginas u otras apps. Cuando necesita tu huella digital o Face ID, te la pide; si la app está en segundo plano, una notificación te pide abrirla.',
+			keyholderDkgRunsWhileOpen:
+				'La generación de la clave avanza sola mientras usas otras páginas. Mantén la app abierta hasta que se complete: el iPhone la pausa a los pocos segundos de salir de la app. Aprueba cada solicitud de huella digital o Face ID cuando se te pida.',
 			keyholderDkgStatusComplaint:
 				'Se encontró un problema con los datos de otro custodio. La generación se reiniciará.',
 			keyholderDkgStatusHeading: 'Generación de Clave',

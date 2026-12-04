@@ -20,3 +20,9 @@ import App from './App';
 import {name as appName} from './app.json';
 
 AppRegistry.registerComponent(appName, () => App);
+
+// Background work: long operations (a network join, a registration, a vote send) keep running when the
+// voter leaves the app. Installs the notification copy, the workflows port and the Android headless
+// keep-alive task. See src/engines/background-hold-setup.ts.
+import {setUpBackgroundHold} from './src/engines/background-hold-setup';
+setUpBackgroundHold();

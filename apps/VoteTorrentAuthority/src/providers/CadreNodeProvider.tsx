@@ -13,7 +13,7 @@ import { LevelDB, LevelDBWriteBatch } from 'rn-leveldb';
 import { openOptimysticRNDb, loadOrCreateRNPeerKey } from '@optimystic/db-p2p-storage-rn';
 import { createScopedRnStorageProvider } from '../engines/storage-guard';
 import { withIdentityOwnerKey, type WithIdentityOwnerKey } from '../engines/identity-owner-key';
-import { bootCadreNode, buildCadreNodeOptions, type CadreNodeBootInput, type CadreNodeOptionsInput } from '@votetorrent/workflows';
+import { bootCadreNode, buildCadreNodeOptions, holdWhileUnshared, type CadreNodeBootInput, type CadreNodeOptionsInput } from '@votetorrent/workflows';
 import { CadreNode, controlStorageScope, type TrustedOwnerStore } from '@serfab/cadre-core';
 import { webSockets } from '@libp2p/websockets';
 import { circuitRelayTransport } from '@libp2p/circuit-relay-v2';
@@ -567,7 +567,14 @@ export function CadreNodeProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!node || !commitTracker) return;
     commitTracker.attach(node);
-    return () => commitTracker.detach();
+    // While a write of this phone is held only here (a released key share, a decision, a vote), keep the
+    // app running in the background until another member holds it (background-work.ts). Defensive like
+    // the tracker: a test that mocks '@votetorrent/workflows' without it gets no hold.
+    const stopHold = typeof holdWhileUnshared === 'function' ? holdWhileUnshared(commitTracker) : undefined;
+    return () => {
+      stopHold?.();
+      commitTracker.detach();
+    };
   }, [node, commitTracker]);
 
   // connectedPeers reads live data from the StrandInstance (no polling — D-10).

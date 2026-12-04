@@ -34,6 +34,7 @@ import type { KeyVaultStorage } from '../platform/storage.js'
 import { createKeyholderSigner, getKeyholderIdentity } from './keyholder-identity.js'
 import { withKeyholderSession } from './keyholder-session.js'
 import { requireKeyholderDeps } from './keyholder-deps.js'
+import { withBackgroundWork } from '../common/background-work.js'
 
 export interface KeyReleaseCeremonyDeps {
   getEngine: <T>(engineName: string) => Promise<T>
@@ -55,6 +56,12 @@ function failed(code: string): KeyReleaseCeremonyOutcome {
 
 export async function releaseKeyholderShare(deps: KeyReleaseCeremonyDeps, task: ReleaseKeyTask): Promise<KeyReleaseCeremonyOutcome> {
   requireKeyholderDeps(deps, 'key-release-ceremony')
+  // The release keeps running if the keyholder leaves the app. The app's commit-share hold
+  // (holdWhileUnshared) then keeps the phone up until another member holds the released share.
+  return withBackgroundWork('key-release', () => releaseKeyholderShareOnce(deps, task))
+}
+
+async function releaseKeyholderShareOnce(deps: KeyReleaseCeremonyDeps, task: ReleaseKeyTask): Promise<KeyReleaseCeremonyOutcome> {
   try {
     const identity = await getKeyholderIdentity(task.userId, deps.storage)
     if (identity === undefined) {

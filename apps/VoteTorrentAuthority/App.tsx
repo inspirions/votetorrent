@@ -11,6 +11,8 @@ import {AppProvider} from './src/providers/AppProvider';
 import {CadreNodeProvider} from './src/providers/CadreNodeProvider';
 import {SettingsProvider} from './src/providers/SettingsProvider';
 import {ToastProvider} from './src/components/Toast';
+import {ServeAuthorityHold} from './src/components/ServeAuthorityHold';
+import {KeyholderDkgRunnerHost} from './src/components/KeyholderDkgRunnerHost';
 
 export default function App() {
 	const colorScheme = useColorScheme();
@@ -33,6 +35,10 @@ export default function App() {
 			<SettingsProvider>
 			<CadreNodeProvider>
 			<AppProvider>
+				{/* While this phone serves an authority, it keeps running in the background. */}
+				<ServeAuthorityHold />
+				{/* Key generation keeps moving on every page of the app, and in the background. */}
+				<KeyholderDkgRunnerHost />
 				<NavigationContainer
 					theme={colorScheme === 'dark' ? darkTheme : lightTheme}>
 					{/* BallotDraftProvider hoisted above the navigator so the ballot

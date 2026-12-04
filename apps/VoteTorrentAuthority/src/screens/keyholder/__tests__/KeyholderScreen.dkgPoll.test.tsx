@@ -1,6 +1,7 @@
 /**
  * KeyholderScreen.dkgPoll.test.tsx — while the Keyholder screen stays focused it re-checks for a due
- * key-generation round every DKG_POLL_INTERVAL_MS, and tells the keyholder to keep the screen on and
+ * key-generation round every DKG_POLL_INTERVAL_MS (also with the app in the background, under a
+ * key-generation hold), and tells the keyholder to keep the screen on and
  * stay on the page while a round is running. Same mocks as KeyholderScreen.dkgStatus.test.tsx
  * (`driveKeyholderDkg` mocked, real row-state mapping, `useFocusEffect` run once on mount).
  */
@@ -23,7 +24,17 @@ jest.mock('../keyholder-dkg-driver', () => {
 const mockGetElectionDetails = jest.fn(async () => ({ election: { id: 'election-1' } }));
 const mockElectionEngine = { getElectionDetails: mockGetElectionDetails };
 
-const mockGetEngine = jest.fn(async () => undefined);
+// The runner looks for this phone's own seats: its keyholder identities (none by default), a vault
+// that holds their signing keys, and the engine's seat read.
+let mockIdentities: Array<{ userId: string }> = [];
+jest.mock('../../../engines/keyholder-identity', () => ({
+  ...jest.requireActual('../../../engines/keyholder-identity'),
+  listKeyholderIdentities: async () => mockIdentities,
+}));
+const mockListKeyholderSeats = jest.fn(async (userIds: readonly string[]) =>
+  userIds.map((userId) => ({ electionId: 'election-1', revision: 1, userId })),
+);
+const mockGetEngine = jest.fn(async (name?: string) => (name === 'keyholderDkg' ? { listKeyholderSeats: mockListKeyholderSeats } : undefined));
 
 jest.mock('../../../providers/AppProvider', () => ({
   useApp: () => ({ getEngine: mockGetEngine }),
@@ -35,7 +46,7 @@ jest.mock('../../../hooks/useCurrentOfficerScopes', () => ({
 }));
 
 jest.mock('../../../engines/keyholder-vault', () => ({
-  resolveKeyholderKeyVault: () => ({}),
+  resolveKeyholderKeyVault: () => ({ hasSecret: async () => true }),
 }));
 
 jest.mock('react-native-vector-icons/FontAwesome6', () => 'FontAwesome6');
@@ -70,14 +81,23 @@ jest.mock('@react-navigation/native', () => ({
 const KeyholderScreenModule = require('../KeyholderScreen');
 const KeyholderScreen = KeyholderScreenModule.default ?? KeyholderScreenModule.KeyholderScreen;
 
+// The page is a view of the app-level key-generation runner; each test starts with a fresh one.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const runnerModule = require('../../../engines/keyholder-dkg-runner') as typeof import('../../../engines/keyholder-dkg-runner');
+
+/** Lets the runner's chain (election read, watch, drive, view) settle; bounded, so a pending drive never hangs a test. */
+async function flushRunner() {
+  for (let i = 0; i < 25; i++) await Promise.resolve();
+}
+
+
 async function render() {
   let tr!: renderer.ReactTestRenderer;
   await renderer.act(async () => {
     tr = renderer.create(<KeyholderScreen />);
   });
   await renderer.act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushRunner();
   });
   return tr;
 }
@@ -97,6 +117,8 @@ function nearestViewAncestor(instance: renderer.ReactTestInstance): renderer.Rea
 }
 
 beforeEach(() => {
+  runnerModule.__resetKeyholderDkgRunnerForTests();
+  mockIdentities = [];
   jest.clearAllMocks();
   jest.useFakeTimers();
   setAppState('active');
@@ -111,7 +133,7 @@ beforeEach(() => {
 });
 
 
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { DKG_POLL_INTERVAL_MS } from '../keyholder-dkg-poll';
 
 function setAppState(state: string) {
@@ -125,9 +147,7 @@ const pending = { status: { phase: 'not-started', self: { isDisqualified: false 
 async function tick(ms = DKG_POLL_INTERVAL_MS) {
   await renderer.act(async () => {
     jest.advanceTimersByTime(ms);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flushRunner();
   });
 }
 
@@ -135,7 +155,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe('KeyholderScreen: the open screen keeps key generation moving', () => {
+describe('KeyholderScreen and the key-generation runner keep key generation moving', () => {
   it('P1: while a round is running it re-checks every interval without leaving the screen', async () => {
     mockDriveKeyholderDkg.mockResolvedValue(inProgress);
     await render();
@@ -165,7 +185,7 @@ describe('KeyholderScreen: the open screen keeps key generation moving', () => {
     expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(1);
   });
 
-  it('P4: leaving the screen stops the re-checks', async () => {
+  it('P4: leaving the screen stops the re-checks of a seat this phone does not hold (an officer following it)', async () => {
     mockDriveKeyholderDkg.mockResolvedValue(inProgress);
     await render();
     await renderer.act(async () => {
@@ -176,15 +196,72 @@ describe('KeyholderScreen: the open screen keeps key generation moving', () => {
     expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(1);
   });
 
-  it('P5: no check runs while the app is in the background; it resumes when the app is back', async () => {
+  it('P10: this phone\'s own seat keeps going after the keyholder leaves the page (the app-level runner)', async () => {
+    mockIdentities = [{ userId: 'user-1' }];
+    mockDriveKeyholderDkg.mockResolvedValue(inProgress);
+    await render();
+    expect(mockListKeyholderSeats).toHaveBeenCalledWith(['user-1']);
+    const before = mockDriveKeyholderDkg.mock.calls.length;
+    await renderer.act(async () => {
+      for (const cleanup of focusCleanups) if (typeof cleanup === 'function') cleanup();
+    });
+    await tick();
+    await tick();
+    expect(mockDriveKeyholderDkg.mock.calls.length).toBe(before + 2);
+    expect(mockDriveKeyholderDkg).toHaveBeenLastCalledWith(expect.anything(), 'election-1', 'user-1');
+  });
+
+  // Changed contract (background work): the loop no longer pauses in the background. It runs under a
+  // key-generation hold, which keeps the app running there; a round's fingerprint step waits for the app.
+  it('P5: checks keep running while the app is in the background', async () => {
     mockDriveKeyholderDkg.mockResolvedValue(inProgress);
     await render();
     setAppState('background');
     await tick();
-    expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(1);
+    expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(2);
     setAppState('inactive'); // iOS: its own Face ID sheet is up
     await tick();
-    expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(2);
+    expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(3);
+  });
+
+  describe('the key-generation hold', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const workflows = require('@votetorrent/workflows') as typeof import('@votetorrent/workflows');
+    const held: string[] = [];
+    beforeEach(() => {
+      held.length = 0;
+      workflows.setBackgroundWorkPort({
+        hold: (reason) => {
+          held.push(reason);
+          return () => { held.splice(held.lastIndexOf(reason), 1); };
+        },
+      });
+    });
+    afterEach(() => workflows.setBackgroundWorkPort(undefined));
+
+    it('H1: holds while the loop polls and lets go once key generation is complete', async () => {
+      mockDriveKeyholderDkg.mockResolvedValueOnce(inProgress).mockResolvedValue(complete);
+      await render();
+      expect(held).toEqual(['key-generation']);
+      await tick();
+      expect(held).toEqual([]);
+    });
+
+    it('H2: leaving the page lets go of the hold of a seat this phone does not hold', async () => {
+      mockDriveKeyholderDkg.mockResolvedValue(inProgress);
+      await render();
+      expect(held).toEqual(['key-generation']);
+      await renderer.act(async () => {
+        for (const cleanup of focusCleanups) if (typeof cleanup === 'function') cleanup();
+      });
+      expect(held).toEqual([]);
+    });
+
+    it('H3: a declined prompt lets go of the hold with the loop', async () => {
+      mockDriveKeyholderDkg.mockResolvedValue({ ...inProgress, error: { authDenied: true } });
+      await render();
+      expect(held).toEqual([]);
+    });
   });
 
   it('P6: a check never starts while the previous one is still running', async () => {
@@ -208,12 +285,15 @@ describe('KeyholderScreen: the open screen keeps key generation moving', () => {
     expect(hasTestID(tr, 'keyholder-dkg-stay-notice')).toBe(true);
   });
 
-  it('N1: while a round is running it shows a spinner and asks the keyholder to keep the screen on and stay on the page', async () => {
+  it('N1: while a round is running it shows a spinner and says key generation keeps going by itself', async () => {
     mockDriveKeyholderDkg.mockResolvedValue(inProgress);
     const tr = await render();
     const notice = tr.root.findByProps({ testID: 'keyholder-dkg-stay-notice' });
     expect(notice.findAll((n) => (n.type as unknown) === 'ActivityIndicator').length).toBeGreaterThan(0);
-    expect(notice.findAll((n) => n.props?.children === 'keyholderDkgStayOnPage').length).toBeGreaterThan(0);
+    // Key generation keeps going by itself (the runner): Android says it also runs in the background,
+    // iPhone asks to keep the app open (jest renders as iOS).
+    const copyKey = Platform.OS === 'ios' ? 'keyholderDkgRunsWhileOpen' : 'keyholderDkgRunsInBackground';
+    expect(notice.findAll((n) => n.props?.children === copyKey).length).toBeGreaterThan(0);
   });
 
   it('N2: the notice goes away once key generation is complete, and is not shown for a failed generation', async () => {

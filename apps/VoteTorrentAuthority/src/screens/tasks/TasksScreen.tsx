@@ -28,6 +28,7 @@ import { loadDeviceRequestTasks, type DeviceRequestTask } from "./device-request
 import { AuthorityPresenceNotice } from "../../components/AuthorityPresenceNotice";
 import { officerAuthoritiesWithScope, type OfficerAuthority } from "../../engines/authority-presence";
 import { useStrandChanges } from "../../hooks/useStrandChanges";
+import { keyholderDkgRunner } from "../../engines/keyholder-dkg-runner";
 
 // Resolve the authority grouping key for a task. Falls back to the network
 // name when an authority-specific name is not accessible on the task type
@@ -121,7 +122,12 @@ export default function TasksScreen() {
 	useFocusEffect(
 		useCallback(() => {
 			loadTasksEngines();
-		}, [loadTasksEngines])
+			// Opening Tasks wakes key generation stopped by a declined fingerprint prompt
+			// (engines/keyholder-dkg-runner.ts); a seat with nothing due never prompts.
+			const runner = keyholderDkgRunner();
+			runner.setGetEngine(getEngine);
+			void runner.resume();
+		}, [loadTasksEngines, getEngine])
 	);
 
 	// A task another officer created or completed shows up while this list is on screen.

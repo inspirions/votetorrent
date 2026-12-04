@@ -14,6 +14,7 @@ import { REGISTRATION_DUPLICATE_CLOSED_REASON, isValidRestBridgeUrl } from '@vot
 import type { AuthorityIntakePolicyInput, AuthorityIntakePolicyView } from '@votetorrent/vote-engine/rn'
 import type { Signature } from '@votetorrent/vote-core'
 import type { SyncBindingContext, TransportSyncReport } from './sync-report.js'
+import { withBackgroundWork } from '../common/background-work.js'
 
 export type RestRegistrationTransportCtor = new (options: { baseUrl: string }) => {
   pollDecisions(sinceCursor?: string): Promise<unknown[]>
@@ -253,7 +254,7 @@ function isValidStagedDoc(doc: unknown): doc is { requestId: string; init: { id:
 export function createRestRegistrationSyncBinding(deps: RestRegistrationSyncDeps): RestRegistrationSyncBinding {
   const fetchJson = deps.fetchJson ?? DEFAULT_FETCH_JSON;
 
-  return {
+  const binding: RestRegistrationSyncBinding = {
     id: 'rest' as const,
     syncNow: async (context): Promise<TransportSyncReport> => {
       const authorityId = context?.authorityId;
@@ -393,6 +394,8 @@ export function createRestRegistrationSyncBinding(deps: RestRegistrationSyncDeps
       };
     },
   };
+  // One intake pass; it keeps running if the officer leaves the app (background-work.ts).
+  return { ...binding, syncNow: (context) => withBackgroundWork('registration-intake', () => binding.syncNow(context)) };
 }
 
 /**

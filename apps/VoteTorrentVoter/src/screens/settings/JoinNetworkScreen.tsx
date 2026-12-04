@@ -462,6 +462,9 @@ export default function JoinNetworkScreen({scanRequest = 0, active = true, onDon
 						<Text testID="join-network-step" style={[styles.progressLabel, secondaryStyle]}>
 							{t(`step.${phase.step}`)}
 						</Text>
+						<Text testID="join-network-leave-app" style={[styles.progressLabel, secondaryStyle]}>
+							{t(Platform.OS === 'ios' ? 'leaveAppIos' : 'leaveAppAndroid')}
+						</Text>
 					</View>
 				) : (
 					<Pressable
