@@ -346,13 +346,22 @@ export function withPromptLock<T>(step: () => Promise<T>): Promise<T> {
 /**
  * Asks for the notification permission (Android 13+) so the ongoing notification is visible. The
  * work runs either way; a refusal only hides the notification from the shade. Never throws.
+ *
+ * A hold taken while the question is open (the officer's Keep syncing switch starts its hold and asks
+ * at the same moment) posted its notice before the permission existed, and Android dropped it; the
+ * service kept running with nothing in the shade. A grant therefore posts the current notice again.
  */
 export async function requestBackgroundNotificationPermission(): Promise<boolean> {
 	if (!androidNative() || Platform.OS !== 'android' || Number(Platform.Version) < 33) return true
 	try {
 		const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
 		if (await PermissionsAndroid.check(permission)) return true
-		return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED
+		const granted = (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED
+		if (granted && androidRunning) {
+			shownNoticeKey = undefined
+			void reconcile()
+		}
+		return granted
 	} catch {
 		return false
 	}

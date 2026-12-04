@@ -4,7 +4,7 @@
  * newest reason, iOS brackets the work with one background task, a prompt in the background waits for
  * the app to come back, and a refused start is retried when the app is opened.
  */
-import {AppState} from 'react-native';
+import {AppState, PermissionsAndroid, Platform} from 'react-native';
 import {
 	__resetBackgroundHoldForTests,
 	awaitForegroundForPrompt,
@@ -13,6 +13,7 @@ import {
 	configureBackgroundHold,
 	flushBackgroundHold,
 	holdBackground,
+	requestBackgroundNotificationPermission,
 	runPromptStep,
 	withBackgroundHold,
 	withPromptLock,
@@ -333,5 +334,87 @@ describe('background hold, unsupported', () => {
 		__resetBackgroundHoldForTests({android: null, ios: null});
 		await expect(withBackgroundHold('vote-send', async () => 3)).resolves.toBe(3);
 		expect(backgroundHoldState()).toMatchObject({reasons: [], androidRunning: false});
+	});
+});
+
+describe('the notification permission', () => {
+	// Android 13+: a notice posted before the permission exists is dropped, and the service keeps running
+	// with nothing in the shade. Seen on the officer: Keep syncing when locked starts the hold and asks
+	// for the permission at the same moment.
+	function asAndroid33(): () => void {
+		const os = Object.getOwnPropertyDescriptor(Platform, 'OS');
+		const version = Object.getOwnPropertyDescriptor(Platform, 'Version');
+		Object.defineProperty(Platform, 'OS', {configurable: true, get: () => 'android'});
+		Object.defineProperty(Platform, 'Version', {configurable: true, get: () => 34});
+		return () => {
+			if (os) Object.defineProperty(Platform, 'OS', os);
+			if (version) Object.defineProperty(Platform, 'Version', version);
+		};
+	}
+
+	function permission(alreadyGranted: boolean, answer: string) {
+		const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(alreadyGranted);
+		const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue(answer as never);
+		return {check, request};
+	}
+
+	it('a notice shown before the permission was granted is posted again once it is', async () => {
+		const restore = asAndroid33();
+		try {
+			const android = fakeAndroid();
+			__resetBackgroundHoldForTests({android});
+			configureBackgroundHold(COPY);
+			permission(false, PermissionsAndroid.RESULTS.GRANTED);
+			const release = holdBackground('serve-authority');
+			await flushBackgroundHold();
+			expect(android.start).toHaveBeenCalledTimes(1);
+			await expect(requestBackgroundNotificationPermission()).resolves.toBe(true);
+			await flushBackgroundHold();
+			expect(android.start).toHaveBeenCalledTimes(2);
+			expect(android.start).toHaveBeenLastCalledWith(expect.objectContaining({title: 'title serve-authority'}));
+			release();
+			await flushBackgroundHold();
+			expect(android.stop).toHaveBeenCalledTimes(1);
+		} finally {
+			restore();
+		}
+	});
+
+	it('a refusal, or a permission already granted, posts nothing again', async () => {
+		const restore = asAndroid33();
+		try {
+			const android = fakeAndroid();
+			__resetBackgroundHoldForTests({android});
+			configureBackgroundHold(COPY);
+			const {check, request} = permission(false, PermissionsAndroid.RESULTS.DENIED);
+			const release = holdBackground('serve-authority');
+			await flushBackgroundHold();
+			await expect(requestBackgroundNotificationPermission()).resolves.toBe(false);
+			await flushBackgroundHold();
+			expect(android.start).toHaveBeenCalledTimes(1);
+			check.mockResolvedValue(true);
+			await expect(requestBackgroundNotificationPermission()).resolves.toBe(true);
+			await flushBackgroundHold();
+			expect(android.start).toHaveBeenCalledTimes(1);
+			expect(request).toHaveBeenCalledTimes(1);
+			release();
+		} finally {
+			restore();
+		}
+	});
+
+	it('a grant with nothing held starts nothing', async () => {
+		const restore = asAndroid33();
+		try {
+			const android = fakeAndroid();
+			__resetBackgroundHoldForTests({android});
+			configureBackgroundHold(COPY);
+			permission(false, PermissionsAndroid.RESULTS.GRANTED);
+			await expect(requestBackgroundNotificationPermission()).resolves.toBe(true);
+			await flushBackgroundHold();
+			expect(android.start).not.toHaveBeenCalled();
+		} finally {
+			restore();
+		}
 	});
 });
