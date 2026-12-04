@@ -20,6 +20,7 @@ import { getDeviceUser } from "../../engines/device-user";
 import { useDeviceSigningErrorHandler } from "../../hooks/useDeviceSigningErrorHandler";
 import { useCurrentOfficerScopes } from "../../hooks/useCurrentOfficerScopes";
 import { useStrandChanges } from "../../hooks/useStrandChanges";
+import { withBackgroundWork } from "@votetorrent/workflows";
 import { unavailableCopyKey } from "./results-unavailable";
 
 /**
@@ -130,11 +131,14 @@ export default function ElectionResultsScreen() {
 			inFlight.current = true;
 			if (!quiet) setLoad({ kind: "loading" });
 			try {
-				const engine = await getEngine<ElectionResultsEngine>("electionResults");
-				const results = await engine.getElectionResults(electionId);
-				// The engine's reason code goes to the log only; the screen shows plain copy for it.
-				if (results.status === "unavailable") console.warn("[results] unavailable:", results.reason);
-				const publication = await readPublication(getEngine, results);
+				// The count keeps running if the officer leaves the app (background-work.ts).
+				const { results, publication } = await withBackgroundWork("results", async () => {
+					const engine = await getEngine<ElectionResultsEngine>("electionResults");
+					const counted = await engine.getElectionResults(electionId);
+					// The engine's reason code goes to the log only; the screen shows plain copy for it.
+					if (counted.status === "unavailable") console.warn("[results] unavailable:", counted.reason);
+					return { results: counted, publication: await readPublication(getEngine, counted) };
+				});
 				if (active.current) setLoad({ kind: "done", results, publication });
 			} catch {
 				if (active.current && !quiet) setLoad({ kind: "failed" });
@@ -172,7 +176,11 @@ export default function ElectionResultsScreen() {
 					return;
 				}
 				const engine = await getEngine<TallyPublicationEngine>("tallyPublication");
-				const outcome = await engine.publishElectionTally(tally, { userId: user.id, signingPublicKey, sign });
+				// The signed publish keeps running if the officer leaves the app; its fingerprint step waits for
+				// the app to be back on screen.
+				const outcome = await withBackgroundWork("results", () =>
+					engine.publishElectionTally(tally, { userId: user.id, signingPublicKey, sign }),
+				);
 				if (!active.current) return;
 				if (outcome.outcome === "conflict") setPublishError(t("resultsPublishConflict"));
 				else if (outcome.outcome === "signer-key-mismatch") setPublishError(t("resultsPublishKeyMismatch"));

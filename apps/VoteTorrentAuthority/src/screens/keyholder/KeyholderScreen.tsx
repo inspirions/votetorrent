@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { ExtendedTheme, useFocusEffect, useNavigation, useRoute, useTheme } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import { DKG_ROUND_DEADLINE_MS } from "@votetorrent/vote-core";
@@ -11,12 +11,12 @@ import { globalStyles } from "../../theme/styles";
 import type { NavigationProp } from "../../navigation/types";
 import { useApp } from "../../providers/AppProvider";
 import { useCurrentOfficerScopes } from "../../hooks/useCurrentOfficerScopes";
-import { resolveKeyholderKeyVault } from "../../engines/keyholder-vault";
-import { driveKeyholderDkg, keyholderDkgRowState, type KeyholderDkgRowState } from "./keyholder-dkg-driver";
+import { keyholderDkgRunner, type KeyholderDkgSeatView } from "../../engines/keyholder-dkg-runner";
+import type { KeyholderDkgRowState } from "./keyholder-dkg-driver";
 import { KeyholderDkgStatusRow } from "./components/KeyholderDkgStatusRow";
 import { KeyholderDkgOverdueNotice } from "./components/KeyholderDkgOverdueNotice";
 import { overdueKeyholderLabels } from "./keyholder-dkg-overdue";
-import { DKG_POLL_INTERVAL_MS, keyholderDkgKeepsPolling, keyholderDkgShowsStayNotice } from "./keyholder-dkg-poll";
+import { keyholderDkgShowsStayNotice } from "./keyholder-dkg-poll";
 import { KEYHOLDER_INVITE_STATE_META, keyholderInviteState } from "./keyholder-invite-status";
 
 type KeyholderParams = {
@@ -59,22 +59,18 @@ export function KeyholderScreen() {
 
 	const seedInvite = keyholder.invite;
 
-	// D-19 (62-26): the keyholder DKG round driver runs on screen focus, which covers "open" too
-	// since useFocusEffect fires on first focus. While the screen stays focused it re-checks every
-	// DKG_POLL_INTERVAL_MS (keyholder-dkg-poll.ts), so each round that becomes due once the other
-	// keyholders finish theirs runs without the keyholder leaving and reopening this screen. A check
-	// with nothing due never prompts; the interval stops on blur, in the background, on a terminal
-	// state, and after a declined prompt (the next focus starts it again).
-	const [dkgRowState, setDkgRowState] = useState<KeyholderDkgRowState | null>("loading");
-	const [dkgErrorMessage, setDkgErrorMessage] = useState<string>("");
-	// The latest outcome's status and the fresh keyholder list feed the advisory overdue notice (D-19
-	// round-deadline ruling). Both are replaced on every drive; the notice never acts, it only names.
-	const [dkgStatus, setDkgStatus] = useState<KeyholderDkgStatus | null>(null);
+	// Key generation is driven by the app-level runner (engines/keyholder-dkg-runner.ts), not by this
+	// screen: it keeps going while the keyholder uses other pages, and in the background. This page is a
+	// view of the runner's state for its seat. Each focus re-reads the election (UAT 62 M: an accept since
+	// the card was tapped shows here) and `watch`es the seat, which drives it afresh and wakes a seat
+	// stopped by a declined prompt. A check with nothing due never prompts.
+	const runner = keyholderDkgRunner();
+	const [seat, setSeat] = useState<{ electionId: string; userId: string | undefined } | null>(null);
+	const [seatView, setSeatView] = useState<KeyholderDkgSeatView | undefined>(undefined);
+	const [detailsFailed, setDetailsFailed] = useState(false);
+	// The fresh keyholder list feeds the advisory overdue notice (D-19 round-deadline ruling) with names.
 	const [dkgKeyholders, setDkgKeyholders] = useState<ReadonlyArray<InviteStatus<SentKeyholderInvite>>>([]);
-	const inFlight = useRef(false);
-	// Whether the focused screen keeps re-checking (keyholderDkgKeepsPolling of the last drive).
-	const keepPolling = useRef(true);
-	// Results apply while the screen is mounted, not only while the focus that started the drive is
+	// Results apply while the screen is mounted, not only while the focus that started the read is
 	// still current: a blur and re-focus mid-drive must not strand the row on "loading".
 	const mounted = useRef(true);
 	useEffect(() => {
@@ -83,78 +79,63 @@ export function KeyholderScreen() {
 			mounted.current = false;
 		};
 	}, []);
-	// Read `t` through a ref so a language change does not re-run the focus effect.
-	const tRef = useRef(t);
-	tRef.current = t;
 
 	useFocusEffect(
 		useCallback(() => {
 			let focused = true;
-			keepPolling.current = true;
-			const drive = () => {
-				if (inFlight.current) return;
-				inFlight.current = true;
-				(async () => {
-					try {
-						const details = await electionEngine.getElectionDetails();
-						const electionId = details.election.id;
-						const fresh = details.current?.keyholders?.find((k) => k.invite?.name === routeKeyholder.invite?.name);
-						const current = fresh ?? routeKeyholder;
-						if (mounted.current && fresh) setKeyholder(fresh);
-						const outcome = await driveKeyholderDkg(
-							{ getEngine, vault: resolveKeyholderKeyVault() },
-							electionId,
-							current.result?.invokedId
-						);
-						if (!mounted.current) return;
-						// Per this screen's own contract: when the status is unknown (null) AND an
-						// error occurred, render no row at all — the InlineError alone carries the
-						// message. Any other outcome (including a null status with NO error, which
-						// never happens, and every successful read) renders the row.
-						const rowState = outcome.status === null && outcome.error ? null : keyholderDkgRowState(outcome.status);
-						keepPolling.current = keyholderDkgKeepsPolling(rowState, outcome.error?.authDenied === true);
-						setDkgStatus(outcome.status);
+			let unwatch: (() => void) | undefined;
+			runner.setGetEngine(getEngine);
+			// Opening this page also wakes this phone's other seats stopped by a declined prompt.
+			void runner.resume();
+			(async () => {
+				try {
+					const details = await electionEngine.getElectionDetails();
+					const fresh = details.current?.keyholders?.find((k) => k.invite?.name === routeKeyholder.invite?.name);
+					if (mounted.current) {
+						if (fresh) setKeyholder(fresh);
 						setDkgKeyholders(details.current?.keyholders ?? []);
-						setDkgRowState(rowState);
-						if (outcome.error) {
-							const tt = tRef.current;
-							setDkgErrorMessage(
-								outcome.error.authDenied
-									? tt("deviceSigningErrorGeneric")
-									: outcome.error.code === "peer-unavailable"
-										? tt("peerWriteUnavailable")
-										: tt("keyholderDkgError")
-							);
-						} else {
-							setDkgErrorMessage("");
-						}
-					} catch (err) {
-						// The election read (or the drive itself) rejected: leave "loading" and say so in
-						// catalog copy. Only the error name is logged; the message can carry engine text.
-						// The next check tries again.
-						console.warn("KeyholderScreen: DKG status read failed", err instanceof Error ? err.name : "unknown");
-						if (mounted.current) {
-							setDkgRowState(null);
-							setDkgStatus(null);
-							setDkgErrorMessage(tRef.current("keyholderDkgLoadError"));
-						}
-					} finally {
-						inFlight.current = false;
+						setDetailsFailed(false);
 					}
-				})();
-			};
-			drive();
-			const timer = setInterval(() => {
-				// iOS reports 'inactive' while its own Face ID sheet is up, so only 'background' skips.
-				if (!focused || !keepPolling.current || AppState.currentState === "background") return;
-				drive();
-			}, DKG_POLL_INTERVAL_MS);
+					if (!focused) return;
+					const next = { electionId: details.election.id, userId: (fresh ?? routeKeyholder).result?.invokedId };
+					unwatch = runner.watch(next.electionId, next.userId);
+					if (mounted.current) setSeat(next);
+				} catch (err) {
+					// The election read rejected: no row, and plain copy. Only the error name is logged; the
+					// message can carry engine text. The next focus tries again.
+					console.warn("KeyholderScreen: DKG status read failed", err instanceof Error ? err.name : "unknown");
+					if (mounted.current) setDetailsFailed(true);
+				}
+			})();
 			return () => {
 				focused = false;
-				clearInterval(timer);
+				unwatch?.();
 			};
-		}, [electionEngine, getEngine, routeKeyholder])
+		}, [electionEngine, getEngine, routeKeyholder, runner])
 	);
+
+	// Follow the runner's state for this page's seat.
+	useEffect(() => {
+		if (!seat) return;
+		const update = () => {
+			if (mounted.current) setSeatView(runner.view(seat.electionId, seat.userId));
+		};
+		update();
+		return runner.subscribe(update);
+	}, [seat, runner]);
+
+	const dkgRowState: KeyholderDkgRowState | null = detailsFailed ? null : seatView ? seatView.rowState : "loading";
+	const dkgStatus: KeyholderDkgStatus | null = detailsFailed ? null : seatView?.status ?? null;
+	const dkgError = seatView?.error;
+	const dkgErrorMessage = detailsFailed
+		? t("keyholderDkgLoadError")
+		: dkgError
+			? dkgError.authDenied
+				? t("deviceSigningErrorGeneric")
+				: dkgError.code === "peer-unavailable"
+					? t("peerWriteUnavailable")
+					: t("keyholderDkgError")
+			: "";
 
 	const overdueLabels = overdueKeyholderLabels(dkgStatus, dkgKeyholders, t("dkgOverdueUnnamed"));
 
@@ -177,7 +158,7 @@ export function KeyholderScreen() {
 					<View testID="keyholder-dkg-stay-notice" style={styles.stayNotice}>
 						<ActivityIndicator size="small" color={colors.accent} />
 						<ThemedText type="small" style={[styles.stayText, { color: colors.textSecondary }]}>
-							{t("keyholderDkgStayOnPage")}
+							{t(Platform.OS === "ios" ? "keyholderDkgRunsWhileOpen" : "keyholderDkgRunsInBackground")}
 						</ThemedText>
 					</View>
 				) : null}

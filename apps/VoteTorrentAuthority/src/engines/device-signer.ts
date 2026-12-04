@@ -39,6 +39,7 @@
 
 import type { Signature } from '@votetorrent/vote-core'
 import { nativeSignInputBase64 } from '@votetorrent/attestation-native/src/native-sign-input'
+import { runPromptStep } from '@votetorrent/attestation-native/src/background-hold'
 import { UserKeyType } from '@votetorrent/vote-core'
 import i18n from '../i18n'
 import { getDeviceUser, isRecoveryInProgress } from './device-user'
@@ -277,12 +278,18 @@ export async function createDeviceSigner (displayName: string): Promise<SignCall
 		// (D-13) must reach the call site UNWRAPPED so `deviceSigningError.ts`'s
 		// `mapDeviceSigningError` can classify it — the same layering
 		// `real-attestation-producer.ts` uses relative to `attestation-failure.ts`.
-		const result = (await native.signWithDeviceKey(
-			SIGNING_KEY_ALIAS,
-			nativeInputBase64,
-			i18n.t('deviceSigningPromptTitle'),
-			i18n.t('deviceSigningPromptSubtitle'),
-			i18n.t('deviceSigningPromptNegativeButton'),
+		// runPromptStep passes rejections through untouched. It runs one prompt at a time (the key-generation
+		// runner can reach a prompt while the officer is elsewhere in the app), and a long operation that
+		// kept running in the background waits here for the officer to open the app (the ongoing
+		// notification asks them to) instead of failing.
+		const result = (await runPromptStep(() =>
+			native.signWithDeviceKey(
+				SIGNING_KEY_ALIAS,
+				nativeInputBase64,
+				i18n.t('deviceSigningPromptTitle'),
+				i18n.t('deviceSigningPromptSubtitle'),
+				i18n.t('deviceSigningPromptNegativeButton'),
+			),
 		)) as { signatureHex: string }
 
 		if (!verifySigP256Lazy(base64urlFromDigestBytes(digest), result.signatureHex, signerKey)) {

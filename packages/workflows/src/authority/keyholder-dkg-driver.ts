@@ -28,6 +28,7 @@ import { getKeyholderIdentity, keyholderSigningKeyAlias, createKeyholderSigner }
 import { withKeyholderSession } from './keyholder-session.js'
 import { classifyPeerReadFailure } from './peer-read-unavailable.js'
 import { requireKeyholderDeps } from './keyholder-deps.js'
+import { withBackgroundWork } from '../common/background-work.js'
 
 export type KeyholderDkgRowState = 'loading' | 'pending' | 'thresholdTooLow' | 'inProgress' | 'complete' | 'complaint' | 'failed'
 
@@ -100,6 +101,15 @@ export async function driveKeyholderDkg(
   keyholderUserId: string | undefined
 ): Promise<KeyholderDkgDriverOutcome> {
   requireKeyholderDeps(deps, 'keyholder-dkg-driver')
+  // A round keeps running if the keyholder leaves the app mid-round (background-work.ts).
+  return withBackgroundWork('key-generation', () => driveKeyholderDkgOnce(deps, electionId, keyholderUserId))
+}
+
+async function driveKeyholderDkgOnce(
+  deps: KeyholderDkgDriverDeps,
+  electionId: string,
+  keyholderUserId: string | undefined
+): Promise<KeyholderDkgDriverOutcome> {
   let status: KeyholderDkgStatus | null = null
   try {
     const dkg = await deps.getEngine<IKeyholderDkgEngine>('keyholderDkg')

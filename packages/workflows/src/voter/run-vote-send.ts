@@ -30,6 +30,7 @@ import type {SignDeviceKeyDigestOptions, VoteSigningProducer} from '../platform/
 import type {VoteRecordReveal} from './vote-record-ports.js';
 import {digestBytesFromBase64Url} from './vote-casting.js';
 import {assertVoteSendDebug} from './vote-sending.js';
+import {withBackgroundWork} from '../common/background-work.js';
 import type {BallotSendStatus, SendSavedVoteDeps, SendSavedVoteResult, VoteSendDebug, VoteSendingPort, VoteSentStore} from './vote-sending.js';
 
 export type RunVoteSendResult =
@@ -120,7 +121,9 @@ export async function runVoteSend (deps: RunVoteSendDeps, debug: VoteSendDebug):
   const {vtDebug} = debug;
   const startedAt = deps.nowMs();
   vtDebug('send', 'flow-start', {node: deps.node !== null});
-  const result = await runVoteSendSteps(deps, vtDebug).catch((err: unknown): never => {
+  // The send keeps running if the voter leaves the app (background-work.ts). A consent prompt still waits
+  // for the app to be on screen (canPrompt).
+  const result = await withBackgroundWork('vote-send', () => runVoteSendSteps(deps, vtDebug)).catch((err: unknown): never => {
     vtDebug('send', 'flow-threw', {class: err instanceof Error ? err.name : typeof err, ms: deps.nowMs() - startedAt});
     throw err;
   });

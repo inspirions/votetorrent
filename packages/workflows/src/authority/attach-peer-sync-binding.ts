@@ -21,6 +21,7 @@ import type {
 } from '@votetorrent/vote-engine/rn'
 import { runAssociationSync, type PeerSyncCounts, type SyncBindingContext, type TransportSyncReport } from './sync-report.js'
 import type { PeerStagingTransports } from './peer-staging-transports.js'
+import { withBackgroundWork } from '../common/background-work.js'
 
 /**
  * attach-peer-sync-binding.ts — Phase 62 Plan 21 (D-28/D-31/D-32), extended by Phase 62 Plan 25
@@ -212,7 +213,12 @@ export function createPeerSyncBinding(deps: PeerSyncBindingDeps): PeerSyncBindin
     return authorityId
   }
 
-  async function syncNow(context?: SyncBindingContext): Promise<TransportSyncReport> {
+  /** One peer sync pass; it keeps running if the officer leaves the app (background-work.ts). */
+  function syncNow(context?: SyncBindingContext): Promise<TransportSyncReport> {
+    return withBackgroundWork('peer-sync', () => syncNowOnce(context))
+  }
+
+  async function syncNowOnce(context?: SyncBindingContext): Promise<TransportSyncReport> {
     const authorityId = await requireAuthorityId(context)
 
     const intake = await deps.getEngine<PeerIntakeEngine>('intake')

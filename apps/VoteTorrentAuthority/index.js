@@ -30,6 +30,12 @@ import {name as appName} from './app.json';
 
 AppRegistry.registerComponent(appName, () => App);
 
+// Background work: long operations (key generation, a share release, registration intake, serving an
+// authority) keep running when the app leaves the screen. Installs the notification copy, the workflows
+// port and the Android headless keep-alive task. See src/engines/background-hold-setup.ts.
+import {setUpBackgroundHold} from './src/engines/background-hold-setup';
+setUpBackgroundHold();
+
 // Phase 14 (D-16 / PERSIST-03) dev-only boot proof. Auto-selects write vs read
 // from saved state so the manual test is launch → force-stop → relaunch.
 // Disable via PROOF_ENABLED in persistence-proof-runner.ts. Logs under [proof].

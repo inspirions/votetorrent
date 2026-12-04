@@ -51,6 +51,7 @@ import type {
 } from '@votetorrent/vote-core'
 import type { AttestationProducer, SignCallback } from '../platform/index.js'
 import { buildRegistrationTiers, electionRegistrationForm, missingRequiredFields } from './registration-fields.js'
+import { withBackgroundWork } from '../common/background-work.js'
 
 /**
  * D-12: `RegisterInit`'s `registrant`/`private`/`selective` tiers still declare an expiration field as
@@ -467,6 +468,11 @@ function mintId (): string {
  * `store` and `memory`.
  */
 export async function runRegistrationCeremony (deps: RegistrationCeremonyDeps): Promise<{ outcome: 'answered' }> {
+  // Submit and the officer-decision wait keep running if the voter leaves the app (background-work.ts).
+  return withBackgroundWork('registration', () => runRegistrationCeremonyOnce(deps))
+}
+
+async function runRegistrationCeremonyOnce (deps: RegistrationCeremonyDeps): Promise<{ outcome: 'answered' }> {
   const { getEngine, deviceUser, deviceSign, producer, store, memory, resolveElectionId, resolveTransports, mintRegistrationCode, trackSubmit, now, sleep, shouldStop, onStep } = deps
   throwIfCeremonyStopped(shouldStop)
   const deviceUserKey = deviceUser.activeKeys[0]!.key

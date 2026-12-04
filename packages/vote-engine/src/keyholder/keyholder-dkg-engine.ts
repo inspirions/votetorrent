@@ -426,6 +426,7 @@ import {
   type DkgTranscriptVerdict,
   type ElectionKeyRecord,
   type IKeyholderDkgEngine,
+  type KeyholderSeatRef,
   type KeyholderDkgSigner,
   type KeyholderDkgStatus
 } from '@votetorrent/vote-core'
@@ -680,6 +681,46 @@ export class KeyholderDkgEngine implements IKeyholderDkgEngine {
       return await this.buildStatus(electionId, evaluation, selfUserId)
     } catch (err) {
       this.rethrow(err, 'getDkgStatus')
+    }
+  }
+
+  async listKeyholderSeats (userIds: readonly string[]): Promise<KeyholderSeatRef[]> {
+    try {
+      const wanted = new Set(userIds)
+      if (wanted.size === 0) return []
+      const seats: KeyholderSeatRef[] = []
+      // CURRENT revision only — ElectionRevision carries exactly one row per election.
+      for await (const row of this.ctx.db.eval(
+        `select K.ElectionId, K.ElectionRevision, K.UserId
+           from Keyholder K join ElectionRevision ER
+             on ER.ElectionId = K.ElectionId and ER.Revision = K.ElectionRevision`,
+        {}
+      )) {
+        const userId = row.UserId as string
+        if (!wanted.has(userId)) continue
+        seats.push({ electionId: row.ElectionId as string, revision: Number(row.ElectionRevision), userId })
+      }
+      if (seats.length === 0) return []
+      // Key generation is finished once a signature-valid ElectionKey exists for the revision (the same
+      // test key release uses to open its window); those seats have nothing left to drive.
+      const keyed = new Set<string>()
+      for await (const row of this.ctx.db.eval(
+        `select EK.ElectionId, EK.ElectionRevision,
+            (
+              SignatureValid(Digest('ElectionKey', EK.ElectionId, EK.ElectionRevision, EK.Attempt, EK.JointPublicKey, EK.GroupCommitments, EK.Threshold, EK.Participants, EK.PublishedAt, EK.PublisherUserId), EK.Signature, EK.PublisherKey)
+                or SignatureValidP256(Digest('ElectionKey', EK.ElectionId, EK.ElectionRevision, EK.Attempt, EK.JointPublicKey, EK.GroupCommitments, EK.Threshold, EK.Participants, EK.PublishedAt, EK.PublisherUserId), EK.Signature, EK.PublisherKey)
+            ) as SigValid
+           from ElectionKey EK join ElectionRevision ER
+             on ER.ElectionId = EK.ElectionId and ER.Revision = EK.ElectionRevision`,
+        {}
+      )) {
+        if (normalizeBool(row.SigValid)) keyed.add(`${row.ElectionId as string}|${Number(row.ElectionRevision)}`)
+      }
+      return seats
+        .filter((s) => !keyed.has(`${s.electionId}|${s.revision}`))
+        .sort((a, b) => (a.electionId === b.electionId ? a.userId.localeCompare(b.userId) : a.electionId.localeCompare(b.electionId)))
+    } catch (err) {
+      this.rethrow(err, 'listKeyholderSeats')
     }
   }
 
