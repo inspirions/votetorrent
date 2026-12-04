@@ -193,6 +193,8 @@ describe('the registration form follows the election\'s registration policy', ()
 		for (const Screen of [RegisterPersonalScreen, RegisterAddressPartyScreen, RegisterConfirmScreen]) {
 			const tr = render(Screen);
 			expect(byId(tr, 'register-form-no-election').length).toBeGreaterThan(0);
+			// No step dots on the notice: they would read as pages to swipe through.
+			expect(byId(tr, 'step-dot-1')).toHaveLength(0);
 			expect(byId(tr, 'register-first-name')).toHaveLength(0);
 			expect(byId(tr, 'register-continue')).toHaveLength(0);
 		}
@@ -204,6 +206,7 @@ describe('the registration form follows the election\'s registration policy', ()
 		mockFields = [{fieldName: 'firstName', kind: 'firstName', tier: 'public', required: true}];
 		const tr = render(RegisterPersonalScreen);
 		expect(byId(tr, 'register-form-questions-failed').length).toBeGreaterThan(0);
+		expect(byId(tr, 'step-dot-1')).toHaveLength(0);
 		expect(byId(tr, 'register-first-name')).toHaveLength(0);
 		press(tr, 'register-questions-retry');
 		expect(mockRetry).toHaveBeenCalledTimes(1);

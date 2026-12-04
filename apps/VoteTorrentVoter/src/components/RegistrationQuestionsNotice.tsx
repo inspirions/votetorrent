@@ -49,6 +49,7 @@ export function RegistrationQuestionsNotice({
 				title={t('formHeaderTitle')}
 				subtitle=""
 				step={step}
+				showSteps={false}
 				onBack={onBack}
 				onClose={onClose}
 			/>
