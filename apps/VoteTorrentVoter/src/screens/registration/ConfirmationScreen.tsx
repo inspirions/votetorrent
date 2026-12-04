@@ -749,15 +749,37 @@ export default function ConfirmationScreen() {
 							<Pressable
 								testID="confirmation-setup-cta"
 								onPress={handleSetupDeviceUnlock}
-								style={[styles.cta, {backgroundColor: colors.primary, borderRadius: radii.pill}]}>
+								accessibilityRole="button"
+								android_ripple={{color: colors.light}}
+								style={({pressed}) => [
+									styles.cta,
+									{backgroundColor: colors.primary, borderRadius: radii.pill},
+									pressStateStyle(pressed, false),
+								]}>
 								<Text style={[styles.ctaLabel, {color: colors.light}]}>{t('confirmation.error.setupCta')}</Text>
 							</Pressable>
 							<Pressable
 								testID="confirmation-retry-cta"
 								onPress={onConfirm}
 								disabled={isSubmitting}
-								style={[styles.retryCta, {borderColor: colors.primary, borderRadius: radii.pill}]}>
-								<Text style={[styles.ctaLabel, {color: colors.primary}]}>{t('confirmation.retryCta')}</Text>
+								accessibilityRole="button"
+								accessibilityState={{disabled: isSubmitting, busy: isSubmitting}}
+								android_ripple={{color: colors.primary}}
+								style={({pressed}) => [
+									styles.retryCta,
+									{borderColor: colors.primary, borderRadius: radii.pill},
+									pressStateStyle(pressed, isSubmitting),
+								]}>
+								{isSubmitting ? (
+									<View testID="confirmation-submitting" style={styles.ctaBusyRow}>
+										<ActivityIndicator size="small" color={colors.primary} accessible={false} />
+										<Text style={[styles.ctaLabel, styles.ctaBusyLabel, {color: colors.primary}]}>
+											{t('confirmation.submitting')}
+										</Text>
+									</View>
+								) : (
+									<Text style={[styles.ctaLabel, {color: colors.primary}]}>{t('confirmation.retryCta')}</Text>
+								)}
 							</Pressable>
 						</>
 					) : (
@@ -765,10 +787,26 @@ export default function ConfirmationScreen() {
 							testID="confirmation-confirm-face-id"
 							onPress={onConfirm}
 							disabled={isSubmitting}
-							style={[styles.cta, {backgroundColor: colors.primary, borderRadius: radii.pill}]}>
-							<Text style={[styles.ctaLabel, {color: colors.light}]}>
-								{errorCopy ? t('confirmation.retryCta') : ctaCopy}
-							</Text>
+							accessibilityRole="button"
+							accessibilityState={{disabled: isSubmitting, busy: isSubmitting}}
+							android_ripple={{color: colors.light}}
+							style={({pressed}) => [
+								styles.cta,
+								{backgroundColor: colors.primary, borderRadius: radii.pill},
+								pressStateStyle(pressed, isSubmitting),
+							]}>
+							{isSubmitting ? (
+								<View testID="confirmation-submitting" style={styles.ctaBusyRow}>
+									<ActivityIndicator size="small" color={colors.light} accessible={false} />
+									<Text style={[styles.ctaLabel, styles.ctaBusyLabel, {color: colors.light}]}>
+										{t('confirmation.submitting')}
+									</Text>
+								</View>
+							) : (
+								<Text style={[styles.ctaLabel, {color: colors.light}]}>
+									{errorCopy ? t('confirmation.retryCta') : ctaCopy}
+								</Text>
+							)}
 						</Pressable>
 					)}
 				</>
@@ -838,4 +876,28 @@ const styles = StyleSheet.create({
 	ctaLabel: {
 		fontWeight: '600',
 	},
+	ctaBusyRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+	},
+	ctaBusyLabel: {
+		marginLeft: 8, // sm spacing token
+	},
+	ctaPressed: {
+		opacity: 0.7,
+	},
+	ctaBusy: {
+		opacity: 0.6,
+	},
 });
+
+/**
+ * Feedback for the confirm / retry buttons. A press dims the button at once, and while the
+ * ceremony runs it stays dimmed with a spinner: the first steps (identity, two network submits)
+ * run before any prompt or waiting view, and can take many seconds on a slow strand, so without
+ * this the tap looked like it did nothing.
+ */
+function pressStateStyle(pressed: boolean, busy: boolean) {
+	if (busy) return styles.ctaBusy;
+	return pressed ? styles.ctaPressed : null;
+}

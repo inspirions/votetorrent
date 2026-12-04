@@ -385,6 +385,8 @@ const resources = {
 			'confirmation.error.noElection': 'There is no election to register for on this phone yet.',
 			// [AUTHORED] — the retry label on the confirm/retry buttons after a failed attempt.
 			'confirmation.retryCta': 'Try Again',
+			// Shown in the confirm button while the registration is being sent, before any prompt or wait view.
+			'confirmation.submitting': 'Confirming your registration…',
 			// [AUTHORED] — shown once the requests are submitted and the authority's decision is pending.
 			// It promises no notification: the screen itself updates when the election office approves.
 			'confirmation.pending': 'Your registration has been submitted. This screen updates when the election office approves your device.',
@@ -948,6 +950,7 @@ const resources = {
 			'confirmation.error.intakeUnavailable': 'No pudimos enviar tu registro a la autoridad en este momento. Inténtalo más tarde.',
 			'confirmation.error.noElection': 'Todavía no hay una elección para registrarte en este teléfono.',
 			'confirmation.retryCta': 'Intentar de nuevo',
+			'confirmation.submitting': 'Confirmando tu registro…',
 			'confirmation.pending': 'Tu registro se envió. Esta pantalla se actualiza cuando la oficina electoral apruebe tu dispositivo.',
 			'confirmation.registered': 'Tu dispositivo está registrado. Puedes votar en esta elección.',
 			'confirmation.doneCta': 'Listo',

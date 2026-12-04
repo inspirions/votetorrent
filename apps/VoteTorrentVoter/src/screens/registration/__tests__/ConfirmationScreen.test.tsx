@@ -18,7 +18,7 @@
  */
 import React from 'react';
 import renderer from 'react-test-renderer';
-import {Linking, Platform, Text} from 'react-native';
+import {Linking, Platform, StyleSheet, Text} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import i18n from '../../../i18n'; // initializes the global i18next instance useTranslation() reads from
 
@@ -573,6 +573,66 @@ describe('ConfirmationScreen (D-01/D-02/D-03/D-05/D-07/D-08/D-09/D-11/D-12/D-18)
 
 		const cta = tr.root.findByProps({testID: 'confirmation-confirm-face-id'});
 		expect(cta).toBeDefined();
+	});
+
+	describe('confirm button feedback (a tap must visibly register)', () => {
+		/** The Pressable itself (composite, carries the style function and onPress), not its host view. */
+		function confirmCta(tr: renderer.ReactTestRenderer) {
+			const found = tr.root.findAll(
+				n => n.props.testID === 'confirmation-confirm-face-id' && typeof n.type !== 'string' && typeof n.props.style === 'function',
+			);
+			expect(found.length).toBeGreaterThan(0);
+			return found[0]!;
+		}
+		const opacityOf = (cta: renderer.ReactTestInstance, pressed: boolean) =>
+			StyleSheet.flatten(cta.props.style({pressed}))?.opacity;
+
+		it('dims while pressed, and is not dimmed at rest', () => {
+			const tr = renderScreen();
+			const cta = confirmCta(tr);
+			expect(opacityOf(cta, false)).toBeUndefined();
+			expect(opacityOf(cta, true)).toBe(0.7);
+			expect(tr.root.findAllByProps({testID: 'confirmation-submitting'})).toHaveLength(0);
+		});
+
+		it('shows a spinner and "Confirming your registration…" while the first steps run, then returns to the button', async () => {
+			// Hold the very first step (the identity read) so the screen is caught between the tap and
+			// any prompt or waiting view: the window that used to show no change at all.
+			let release!: () => void;
+			const gate = new Promise<void>(resolve => {
+				release = resolve;
+			});
+			mockGetOrCreateDeviceUser.mockImplementationOnce(async () => {
+				await gate;
+				throw new Error('held step failed');
+			});
+			const tr = renderScreen();
+			await renderer.act(async () => {
+				confirmCta(tr).props.onPress();
+				await flushMicrotasks(10);
+			});
+
+			const busyCta = confirmCta(tr);
+			expect(tr.root.findAllByProps({testID: 'confirmation-submitting'}).length).toBeGreaterThan(0);
+			expect(JSON.stringify(tr.toJSON())).toContain('Confirming your registration…');
+			expect(busyCta.props.disabled).toBe(true);
+			expect(busyCta.props.accessibilityState).toEqual({disabled: true, busy: true});
+			expect(opacityOf(busyCta, false)).toBe(0.6);
+
+			await renderer.act(async () => {
+				release();
+				await flushMicrotasks(60);
+			});
+			const after = confirmCta(tr);
+			expect(tr.root.findAllByProps({testID: 'confirmation-submitting'})).toHaveLength(0);
+			expect(after.props.disabled).toBe(false);
+			expect(opacityOf(after, false)).toBeUndefined();
+			expect(JSON.stringify(tr.toJSON())).toContain('Try Again');
+		});
+
+		it('has Spanish copy for the busy label', () => {
+			expect(i18n.getResource('es', 'registration', 'confirmation.submitting')).toBe('Confirmando tu registro…');
+		});
 	});
 
 	describe('platform-appropriate biometric copy', () => {
