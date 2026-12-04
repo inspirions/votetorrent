@@ -2461,11 +2461,11 @@ const resources = {
 				'Los votantes pueden escanear el código QR en la aplicación VoteTorrent Voter, en Ajustes, Unirse a una red, o pegar allí el código de acceso. Publica la huella de la red que aparece abajo por un canal oficial para que los votantes puedan comprobarla.',
 			voterInviteFingerprintHelp: 'Los votantes ven esta huella antes de unirse. Si no coincide con la que publicaste, no deben unirse.',
 			voterInviteExpires: 'Válido hasta {{when}}',
-			voterInviteJoinTimeout: 'Los teléfonos que se unan con este código lo seguirán intentando hasta {{count}} min.',
+			voterInviteJoinTimeout: 'Los teléfonos que se unan con este código lo seguirán intentando hasta {{count}} minutos.',
 			joinTimeoutTitle: 'Tiempo para unirse',
 			joinTimeoutHelp:
 				'Cuánto tiempo sigue intentando un teléfono unirse a esta red antes de rendirse. Los códigos que crees en este teléfono lo llevan, así que todos los teléfonos que se unan con ellos esperan lo mismo. Los códigos que ya compartiste conservan su tiempo.',
-			joinTimeoutMinutes: '{{count}} min',
+			joinTimeoutMinutes: '{{count}} minutos',
 			joinTimeoutSaveFailed: 'No se pudo guardar el tiempo para unirse. Inténtalo de nuevo.',
 			voterInviteCopy: 'Copiar código de acceso',
 			voterInviteShare: 'Compartir código de acceso',
