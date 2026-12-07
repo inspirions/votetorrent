@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import FontAwesome6 from "react-native-vector-icons/FontAwesome6";
 import { useTranslation } from "react-i18next";
@@ -17,7 +17,7 @@ import SettingsScreen from "../screens/settings/SettingsScreen";
 import { ChipButton } from "../components/ChipButton";
 import { SyncChip } from "../components/SyncChip";
 import { Pressable, StyleSheet, View } from "react-native";
-import { ExtendedTheme, useNavigation, StackActions, useFocusEffect } from "@react-navigation/native";
+import { ExtendedTheme, useNavigation, StackActions } from "@react-navigation/native";
 import { useTheme } from "@react-navigation/native";
 import NetworksScreen from "../screens/networks/NetworksScreen";
 import type { NavigationProp } from "./types";
@@ -27,9 +27,9 @@ import ImportFoundingBundleScreen from "../screens/networks/ImportFoundingBundle
 import JoinNetworkScreen, { JoinNetworkByScanScreen } from "../screens/networks/JoinNetworkScreen";
 import { useApp } from "../providers/AppProvider";
 import { useTaskCount } from "../hooks/useTaskCount";
+import { useCurrentNetworkName } from "../hooks/useCurrentNetworkName";
 import EditOfficerScreen from "../screens/admin/EditOfficerScreen";
 import { ThemedText } from "../components/ThemedText";
-import { INetworkEngine } from "@votetorrent/vote-core";
 import DefaultUserScreen from "../screens/users/DefaultUserScreen";
 import UserDetailsScreen from "../screens/users/UserDetailsScreen";
 import ReviseUserScreen from "../screens/users/ReviseUserScreen";
@@ -96,37 +96,11 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator();
 
 function HeaderTitle() {
-	const { hasNetwork, getEngine } = useApp();
 	const { t } = useTranslation();
 	const navigation = useNavigation<NavigationProp>();
-	const [networkName, setNetworkName] = useState<string | null>(null);
-
-	// Re-fetch the active network's name on every focus (not just mount), so selecting
-	// a different network via NetworkDetails' Select button updates the persistent header
-	// title on return. A one-shot useEffect keyed on [hasNetwork, getEngine] never re-ran
-	// because neither dep changes on a network switch (currentNetworkHash is internal to
-	// the factory). Mirrors the useFocusEffect reload pattern used by ElectionsScreen.
-	useFocusEffect(
-		useCallback(() => {
-			const fetchNetworkDetails = async () => {
-				if (hasNetwork) {
-					try {
-						const engine = (await getEngine("network")) as INetworkEngine;
-						if (engine) {
-							const networkDetails = await engine.getDetails();
-							setNetworkName(networkDetails.network.name);
-						}
-					} catch (error) {
-						console.error("Error fetching network details:", error);
-					}
-				} else {
-					setNetworkName(null);
-				}
-			};
-
-			fetchNetworkDetails();
-		}, [hasNetwork, getEngine])
-	);
+	// Re-read on every focus, so a network picked via NetworkDetails' Select shows on return
+	// (hooks/useCurrentNetworkName.ts: the recent-networks entry at once, then the network's own row).
+	const networkName = useCurrentNetworkName();
 
 	return (
 		<Pressable
