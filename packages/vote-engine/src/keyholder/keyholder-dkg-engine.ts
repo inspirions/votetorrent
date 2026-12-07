@@ -433,6 +433,7 @@ import {
 import type { EngineContext } from '../types.js'
 import { allocateTid } from '../database/tid-allocator.js'
 import { digestToBytes } from '../utils.js'
+import { normalizeKeyholderName } from '../election/keyholder-names.js'
 import { KEYHOLDER_SHARE_ATTEMPT_POLICY, KEYHOLDER_SHARE_POLICY, KeyVaultError, keyholderDkgReceivingKeyAlias, keyholderDkgShareAlias, keyholderDkgShareAttemptAlias, type IKeyVault } from '../crypto/vault.js'
 import {
   buildComplaintEvidence,
@@ -565,6 +566,73 @@ export class KeyholderDkgEngine implements IKeyholderDkgEngine {
   // Snapshot loader -- read-side signature verification (T-62-17-01)
   // -------------------------------------------------------------------------
 
+  /**
+   * Rule 7's `pending-invites` gate: the keyholder invitations for this election that can still add a
+   * keyholder. An unexpired, unanswered Type='k' slot counts unless:
+   *  - it was cancelled (an InviteCancellation row);
+   *  - it was never signed (no AdminSigning row for its nonce): `inviteKeyholder` writes the slot before
+   *    the officer's signature, so a cancelled fingerprint prompt leaves a slot whose share never left
+   *    the officer's phone and that nobody can answer;
+   *  - its name (the keyholder-name key: trimmed, NFC, case-insensitive, as the election screen matches
+   *    invitees to slots) already belongs to a keyholder seated on this revision, i.e. an accepted slot
+   *    of that name whose invitee has a Keyholder row here: a second copy sent to someone already seated.
+   * Until 2026-12-07 every unanswered slot counted, so one such invitation held key generation at
+   * "Waiting for other keyholders to join" until it expired (up to 7 days), with every keyholder shown
+   * as Accepted. A name seated only on an EARLIER revision still counts: that keyholder must accept again.
+   *
+   * Reads like readInviteChain: the election's slots are collected first (no nested cursor), then each
+   * fact is one primary-key read.
+   */
+  private async countBlockingKeyholderInvites (electionId: string, liveRoster: readonly string[]): Promise<number> {
+    const now = new Date().toISOString()
+    const all: Array<{ cid: string, name: string }> = []
+    for await (const row of this.ctx.db.eval(
+      "select Cid, Name from InviteSlot where Type = 'k' and ElectionId = :electionId",
+      { electionId }
+    )) {
+      all.push({ cid: row.Cid as string, name: typeof row.Name === 'string' ? row.Name : '' })
+    }
+    if (all.length === 0) return 0
+    const open: Array<{ cid: string, name: string, nonce: string }> = []
+    for await (const row of this.ctx.db.eval(
+      `select S.Cid, S.Name, S.SigningNonce from InviteSlot S
+        where S.Type = 'k' and S.ElectionId = :electionId and S.Expiration > :now
+          and not exists (select 1 from InviteResult IR where IR.SlotCid = S.Cid)`,
+      { electionId, now }
+    )) {
+      open.push({ cid: row.Cid as string, name: typeof row.Name === 'string' ? row.Name : '', nonce: row.SigningNonce as string })
+    }
+    if (open.length === 0) return 0
+
+    const seated = new Set(liveRoster)
+    const seatedNames = new Set<string>()
+    for (const slot of all) {
+      const result = await this.ctx.db
+        .prepare('select IsAccepted, InvokedId from InviteResult where SlotCid = :slotCid')
+        .get({ slotCid: slot.cid })
+      // Boolean columns come back as 0/1 on the on-device path.
+      const accepted = result?.IsAccepted === true || (result?.IsAccepted as unknown) === 1
+      if (accepted && typeof result?.InvokedId === 'string' && seated.has(result.InvokedId)) {
+        seatedNames.add(normalizeKeyholderName(slot.name))
+      }
+    }
+
+    let count = 0
+    for (const slot of open) {
+      if (seatedNames.has(normalizeKeyholderName(slot.name))) continue
+      const cancelled = await this.ctx.db
+        .prepare('select 1 as x from InviteCancellation where SlotCid = :slotCid')
+        .get({ slotCid: slot.cid })
+      if (cancelled) continue
+      const signed = typeof slot.nonce === 'string' && slot.nonce.length > 0
+        ? await this.ctx.db.prepare('select 1 as x from AdminSigning where Nonce = :nonce').get({ nonce: slot.nonce })
+        : undefined
+      if (!signed) continue
+      count++
+    }
+    return count
+  }
+
   private async loadSnapshot (electionId: string, revisionOverride?: number): Promise<DkgRevisionSnapshot> {
     let revision: number | null = null
     let threshold: number | null = null
@@ -609,14 +677,7 @@ export class KeyholderDkgEngine implements IKeyholderDkgEngine {
       }
     }
 
-    const pendingRow = await this.ctx.db
-      .prepare(
-        `select count(*) as c from InviteSlot S
-          where S.Type = 'k' and S.ElectionId = :electionId and S.Expiration > :now
-            and not exists (select 1 from InviteResult IR where IR.SlotCid = S.Cid)`
-      )
-      .get({ electionId, now: new Date().toISOString() })
-    const pendingInviteCount = (pendingRow?.c as number | undefined) ?? 0
+    const pendingInviteCount = await this.countBlockingKeyholderInvites(electionId, liveRoster)
 
     const messages: DkgMessageRow[] = []
     for await (const row of this.ctx.db.eval(
