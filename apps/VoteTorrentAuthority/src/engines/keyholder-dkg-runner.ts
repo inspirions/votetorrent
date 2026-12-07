@@ -10,7 +10,11 @@
  *    on each election's current revision without a published key. No identity means no engine read.
  *  - While any seat is active it drives each one in turn every `DKG_POLL_INTERVAL_MS` through
  *    `driveKeyholderDkg` (a check with nothing due never prompts; at most one prompt per drive, the
- *    keyholder session), one drive at a time, and holds background work ('key-generation').
+ *    keyholder session), one drive at a time, and holds background work ('key-generation'). While every
+ *    active seat is only waiting on other people ('pending') it re-checks every `DKG_IDLE_POLL_INTERVAL_MS`
+ *    instead, and `nudge()` (a key-generation table changed) re-checks at once.
+ *  - Each drive writes one `[dkg]` line to the device log (`trace`): phase, why it waits, counts, the
+ *    drive's length. Closed tokens and counts only, never an id.
  *  - A seat stops on a terminal state (complete, failed, a threshold that can never run) and after a
  *    declined prompt. `resume()` (the Keyholder page or the Tasks tab opening) wakes declined seats.
  *  - The Keyholder page `watch`es its seat: a fresh drive on every open, and the page shows this
@@ -26,7 +30,8 @@
 import type { IKeyholderDkgEngine, KeyholderDkgStatus } from "@votetorrent/vote-core";
 import { holdBackgroundWork } from "@votetorrent/workflows";
 import { driveKeyholderDkg, keyholderDkgRowState, type KeyholderDkgDriverOutcome, type KeyholderDkgRowState } from "../screens/keyholder/keyholder-dkg-driver";
-import { DKG_POLL_INTERVAL_MS, keyholderDkgKeepsPolling } from "../screens/keyholder/keyholder-dkg-poll";
+import { DKG_IDLE_POLL_INTERVAL_MS, DKG_POLL_INTERVAL_MS, keyholderDkgKeepsPolling } from "../screens/keyholder/keyholder-dkg-poll";
+import { diagnosticTrace } from "../utils/diagnosticTrace";
 import { resolveKeyholderKeyVault } from "./keyholder-vault";
 import { keyholderSigningKeyAlias, listKeyholderIdentities } from "./keyholder-identity";
 import { waitUntilRunnerMayPrompt } from "./prompt-blockers";
@@ -61,6 +66,10 @@ export interface KeyholderDkgRunnerDeps {
 	/** Resolves when a drive may start (no full-screen modal up). */
 	mayDrive: () => Promise<void>;
 	intervalMs: number;
+	/** The re-check interval while every active seat is 'pending' (waiting on others); default `intervalMs`. */
+	idleIntervalMs?: number;
+	/** One diagnostic line per drive (counts and closed tokens only). */
+	trace?: (line: string) => void;
 }
 
 export interface KeyholderDkgRunner {
@@ -70,6 +79,8 @@ export interface KeyholderDkgRunner {
 	discover(): Promise<void>;
 	/** Like discover, and wakes seats stopped by a declined prompt (the Keyholder page or Tasks tab opened). */
 	resume(): Promise<void>;
+	/** A key-generation table changed: drive the active seats now (no-op when none is active). */
+	nudge(): Promise<void>;
 	/** The Keyholder page's seat: driven now, and kept running while watched. Returns the unwatch. */
 	watch(electionId: string, userId: string | undefined): () => void;
 	view(electionId: string, userId: string | undefined): KeyholderDkgSeatView | undefined;
@@ -103,6 +114,7 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 	const listeners = new Set<() => void>();
 	let getEngine: GetEngine | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
+	let timerMs: number | undefined;
 	let releaseHold: (() => void) | undefined;
 	let running: Promise<void> | undefined;
 	let again = false;
@@ -142,15 +154,30 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 		return s;
 	};
 
-	/** Starts or stops the interval and the hold to match the seats. */
+	/** Every active seat is waiting on other people: nothing this phone does can move it. */
+	const onlyWaiting = () => {
+		const active = [...seats.values()].filter(isActive);
+		return active.length > 0 && active.every((s) => s.view.rowState === "pending" && !s.view.error);
+	};
+
+	/** Starts or stops the interval and the hold to match the seats; the interval follows `onlyWaiting`. */
 	const settle = () => {
 		const any = !shutDown && [...seats.values()].some(isActive);
 		if (any) {
-			if (timer === undefined) timer = setInterval(() => void tick(false), deps.intervalMs);
+			const wantMs = onlyWaiting() ? deps.idleIntervalMs ?? deps.intervalMs : deps.intervalMs;
+			if (timer !== undefined && timerMs !== wantMs) {
+				clearInterval(timer);
+				timer = undefined;
+			}
+			if (timer === undefined) {
+				timer = setInterval(() => void tick(false), wantMs);
+				timerMs = wantMs;
+			}
 			if (releaseHold === undefined) releaseHold = deps.hold();
 		} else {
 			if (timer !== undefined) clearInterval(timer);
 			timer = undefined;
+			timerMs = undefined;
 			releaseHold?.();
 			releaseHold = undefined;
 		}
@@ -162,6 +189,7 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 	const driveOne = async (s: SeatRecord) => {
 		const engine = getEngine;
 		if (!engine) return;
+		const started = Date.now();
 		let outcome: KeyholderDkgDriverOutcome | undefined;
 		try {
 			outcome = await deps.drive({ electionId: s.electionId, userId: s.userId, revision: s.revision }, engine);
@@ -181,6 +209,13 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 			if (authDenied) s.declinedSeq = ++declineSeq;
 		}
 		setView(s, { rowState, status: outcome.status, error: outcome.error });
+		if (deps.trace) {
+			try {
+				deps.trace(dkgTraceLine(outcome, rowState, Date.now() - started));
+			} catch {
+				// diagnostics only
+			}
+		}
 		emit();
 	};
 
@@ -279,6 +314,10 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 		},
 		discover: () => discover(false),
 		resume: () => discover(true),
+		nudge() {
+			if (shutDown || ![...seats.values()].some(isActive)) return Promise.resolve();
+			return tick(true);
+		},
 		watch(electionId, userId) {
 			if (shutDown) return () => undefined;
 			const s = record(electionId, userId);
@@ -319,6 +358,27 @@ export function createKeyholderDkgRunner(deps: KeyholderDkgRunnerDeps): Keyholde
 }
 
 /**
+ * The `[dkg]` device-log line for one drive: the phase, why it waits (blocked / waiting reason), the
+ * revision's threshold, how many keyholders are seated, how many are in the roster and awaited, whether
+ * this phone drives the seat as a participant, what the drive did, and how long it took. Counts and
+ * closed tokens only (never a user, election or strand id). Read it with
+ * `adb logcat -s ReactNativeJS | grep '\[dkg\]'`.
+ */
+export function dkgTraceLine(outcome: KeyholderDkgDriverOutcome, rowState: KeyholderDkgRowState | null, ms: number): string {
+	const st = outcome.status;
+	// A closed token (blocked / waiting / failed reason), never error text.
+	const why = st?.blockedReason ?? st?.waitingReason ?? st?.failedReason ?? "-";
+	const self = st?.self === undefined ? "none" : st.self.isDisqualified ? "disqualified" : st.self.isParticipant ? "participant" : "observer";
+	const n = (v: readonly unknown[] | undefined) => (v === undefined ? "?" : String(v.length));
+	return (
+		`[dkg] drive state=${rowState ?? "none"} phase=${st?.phase ?? "unknown"} reason=${why}` +
+		` threshold=${st?.threshold ?? "?"} seated=${n(st?.liveRoster)} roster=${n(st?.roster)} awaiting=${n(st?.awaitingUserIds)}` +
+		` attempt=${st?.currentAttempt ?? "-"} round=${st?.currentRound ?? "-"} self=${self}` +
+		` advanced=${outcome.advanced} actions=${outcome.actions.length} error=${outcome.error?.code ?? "none"} ms=${ms}`
+	);
+}
+
+/**
  * This phone's open seats: its keyholder identities whose signing key is in the vault (`hasSecret`,
  * never prompts), then their seats without a published key. No identity, or no network: [] and no
  * engine read.
@@ -345,6 +405,8 @@ function createAppRunner(): KeyholderDkgRunner {
 		hold: () => holdBackgroundWork("key-generation"),
 		mayDrive: waitUntilRunnerMayPrompt,
 		intervalMs: DKG_POLL_INTERVAL_MS,
+		idleIntervalMs: DKG_IDLE_POLL_INTERVAL_MS,
+		trace: diagnosticTrace,
 	});
 }
 

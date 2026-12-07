@@ -5,8 +5,8 @@
  * read when the phone has no keyholder identity), and waits while a full-screen modal is up.
  */
 import type { KeyholderDkgDriverOutcome } from '../../screens/keyholder/keyholder-dkg-driver';
-import { DKG_POLL_INTERVAL_MS } from '../../screens/keyholder/keyholder-dkg-poll';
-import { createKeyholderDkgRunner, listLocalKeyholderSeats, type KeyholderSeat } from '../keyholder-dkg-runner';
+import { DKG_IDLE_POLL_INTERVAL_MS, DKG_POLL_INTERVAL_MS } from '../../screens/keyholder/keyholder-dkg-poll';
+import { createKeyholderDkgRunner, dkgTraceLine, listLocalKeyholderSeats, type KeyholderSeat } from '../keyholder-dkg-runner';
 import { __resetPromptBlockersForTests, blockRunnerPrompts, waitUntilRunnerMayPrompt } from '../prompt-blockers';
 
 const mockIdentities: Array<{ userId: string }> = [];
@@ -215,6 +215,92 @@ describe('keyholder key-generation runner', () => {
 		await interval();
 		expect(runner.view('e1', 'u1')).toMatchObject({ error: { code: 'unknown' }, running: true });
 		runner.shutdown();
+	});
+});
+
+// 2026-12-07, Redmi 8: a 2-of-2 seat sat at "Waiting for other keyholders to join" while the runner
+// re-read the full key-generation status every 10 s, slowing every screen; and nothing in the device log
+// said why it waited.
+const waiting: KeyholderDkgDriverOutcome = {
+	status: {
+		phase: 'blocked', blockedReason: 'pending-invites', threshold: 2, liveRoster: ['u1', 'u2'], roster: [], awaitingUserIds: [],
+		currentAttempt: null, currentRound: null, self: { userId: 'u1', isParticipant: false, isDisqualified: false, hasShare: false },
+	} as never,
+	advanced: false,
+	actions: [],
+};
+
+describe('keyholder key-generation runner while a seat only waits on others', () => {
+	function setupIdle() {
+		const drive = jest.fn(async (_seat: KeyholderSeat): Promise<KeyholderDkgDriverOutcome> => waiting);
+		const lines: string[] = [];
+		const runner = createKeyholderDkgRunner({
+			drive,
+			listSeats: jest.fn(async () => [{ electionId: 'e1', userId: 'u1', revision: 1 }]),
+			hold: () => () => undefined,
+			mayDrive: waitUntilRunnerMayPrompt,
+			intervalMs: DKG_POLL_INTERVAL_MS,
+			idleIntervalMs: DKG_IDLE_POLL_INTERVAL_MS,
+			trace: (line) => lines.push(line),
+		});
+		runner.setGetEngine(getEngine);
+		return { runner, drive, lines };
+	}
+
+	async function advance(ms: number) {
+		jest.advanceTimersByTime(ms);
+		await flush();
+	}
+
+	it('re-checks at the idle interval, and at the normal one again once a round runs', async () => {
+		const { runner, drive } = setupIdle();
+		await runner.discover();
+		await flush();
+		expect(drive).toHaveBeenCalledTimes(1);
+		expect(runner.view('e1', 'u1')).toMatchObject({ rowState: 'pending', running: true });
+
+		await advance(DKG_IDLE_POLL_INTERVAL_MS - 1);
+		expect(drive).toHaveBeenCalledTimes(1);
+		await advance(1);
+		expect(drive).toHaveBeenCalledTimes(2);
+
+		drive.mockResolvedValue(inProgress);
+		await advance(DKG_IDLE_POLL_INTERVAL_MS);
+		expect(drive).toHaveBeenCalledTimes(3);
+		expect(runner.view('e1', 'u1')).toMatchObject({ rowState: 'inProgress' });
+		await advance(DKG_POLL_INTERVAL_MS);
+		expect(drive).toHaveBeenCalledTimes(4);
+		runner.shutdown();
+	});
+
+	it('a key-generation table change re-checks at once; with no active seat it does nothing', async () => {
+		const { runner, drive } = setupIdle();
+		await runner.nudge();
+		expect(drive).not.toHaveBeenCalled();
+
+		await runner.discover();
+		await flush();
+		expect(drive).toHaveBeenCalledTimes(1);
+		await runner.nudge();
+		await flush();
+		expect(drive).toHaveBeenCalledTimes(2);
+		runner.shutdown();
+	});
+
+	it('logs why the seat waits, with counts and no ids', async () => {
+		const { runner, lines } = setupIdle();
+		await runner.discover();
+		await flush();
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toMatch(/^\[dkg\] drive state=pending phase=blocked reason=pending-invites threshold=2 seated=2 roster=0 awaiting=0 attempt=- round=- self=observer advanced=false actions=0 error=none ms=\d+$/);
+		expect(lines[0]).not.toContain('u1');
+		expect(lines[0]).not.toContain('e1');
+		runner.shutdown();
+	});
+
+	it('the line for an unreadable status says so', () => {
+		const line = dkgTraceLine({ status: null, advanced: false, actions: [], error: { code: 'peer-unavailable', authDenied: false } }, null, 12);
+		expect(line).toBe('[dkg] drive state=none phase=unknown reason=- threshold=? seated=? roster=? awaiting=? attempt=- round=- self=none advanced=false actions=0 error=peer-unavailable ms=12');
 	});
 });
 

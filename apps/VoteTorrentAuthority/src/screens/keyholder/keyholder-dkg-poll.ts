@@ -15,6 +15,15 @@ import type { KeyholderDkgRowState } from './keyholder-dkg-driver';
 export const DKG_POLL_INTERVAL_MS = 10_000;
 
 /**
+ * How often the runner re-checks while every seat it drives is waiting on other people ('pending': the
+ * other keyholders have not accepted or bound yet, an invitation is still open, or nothing is due here).
+ * Nothing this phone does can move such a seat, and each check is a full key-generation status read: on a
+ * Redmi 8 that is seconds of JS every 10 s, which slowed every screen (2026-12-07). A change to a
+ * key-generation table re-checks at once (KeyholderDkgRunnerHost), so this is only the fallback.
+ */
+export const DKG_IDLE_POLL_INTERVAL_MS = 60_000;
+
+/**
  * Whether the runner keeps re-checking a seat after a drive.
  * Stops on a terminal state (complete, failed, a threshold that can never run), and after the
  * keyholder declined a prompt (`authDenied`): re-prompting every few seconds would be a nag, so it

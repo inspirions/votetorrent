@@ -134,7 +134,7 @@ beforeEach(() => {
 
 
 import { AppState, Platform } from 'react-native';
-import { DKG_POLL_INTERVAL_MS } from '../keyholder-dkg-poll';
+import { DKG_IDLE_POLL_INTERVAL_MS, DKG_POLL_INTERVAL_MS } from '../keyholder-dkg-poll';
 
 function setAppState(state: string) {
   Object.defineProperty(AppState, 'currentState', { configurable: true, get: () => state });
@@ -277,10 +277,14 @@ describe('KeyholderScreen and the key-generation runner keep key generation movi
   });
 
   it('P7: a keyholder waiting for others to join keeps checking, so the first round starts once they do', async () => {
+    // 2026-12-07: while only waiting, the runner re-checks every DKG_IDLE_POLL_INTERVAL_MS, not every 10 s
+    // (a change to a key-generation table re-checks at once; KeyholderDkgRunnerHost).
     mockDriveKeyholderDkg.mockResolvedValueOnce(pending).mockResolvedValue(inProgress);
     const tr = await render();
     expect(hasTestID(tr, 'keyholder-dkg-stay-notice')).toBe(false);
     await tick();
+    expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(1);
+    await tick(DKG_IDLE_POLL_INTERVAL_MS - DKG_POLL_INTERVAL_MS);
     expect(mockDriveKeyholderDkg).toHaveBeenCalledTimes(2);
     expect(hasTestID(tr, 'keyholder-dkg-stay-notice')).toBe(true);
   });
