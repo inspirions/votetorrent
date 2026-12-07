@@ -128,7 +128,7 @@ describe('no-portal / no-vendor regression (PUB-01 / PUB-02)', () => {
   })
 
   // PUB-01-c — the 6 packages resolve to their published version lines.
-  it('PUB-01-c: the 6 de-vendored packages resolve to published versions (@serfab 1.25.x, @optimystic/db-* 1.30.x)', () => {
+  it('PUB-01-c: the 6 de-vendored packages resolve to published versions (@serfab 2.1.x, @optimystic/db-* 1.31.x)', () => {
     for (const pkg of DEVENDORED_PACKAGES) {
       const versions = resolvedVersionsFor(lock, pkg)
       expect(versions.length, `expected at least one resolved ${pkg} block in yarn.lock`).to.be.greaterThan(0)
@@ -234,7 +234,7 @@ describe('no-portal / no-vendor regression (PUB-01 / PUB-02)', () => {
       // deferred row-identity API, db-p2p patch carried verbatim.
       const expectedPrefix = pkg === '@serfab/strand-proto'
         ? '0.11.'
-        : pkg.startsWith('@serfab/') ? '1.25.' : '1.30.'
+        : pkg.startsWith('@serfab/') ? '2.1.' : '1.31.'
       expect(
         distinct[0],
         `Resolved ${pkg} version must start with ${expectedPrefix}, got ${distinct[0]}`
