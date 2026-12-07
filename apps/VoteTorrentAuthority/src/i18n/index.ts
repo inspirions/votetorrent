@@ -482,6 +482,17 @@ const resources = {
 			signingKeyProvisioningRecoveryUnsupportedOsBody:
 				"Replacing a signing key requires Android 11 or newer. This device runs an older version, so its signing key can't be replaced here — ask an officer to invite this device again.",
 			settingsSigningKeyRow: 'Secure Signing',
+			// First launch of a fresh install (SecureSigningOfferScreen): why secure signing comes first.
+			secureSigningOfferHeading: 'Set up secure signing first',
+			secureSigningOfferWhy:
+				"Officers and keyholders sign what they do in this app: creating or joining a network, approving voters, and holding a keyholder seat. Your signature comes from a key kept in this phone's secure hardware and unlocked with your fingerprint or face. The key never leaves this phone.",
+			secureSigningOfferBenefit:
+				"Set it up now, and those steps won't stop partway through to ask for it.",
+			secureSigningOfferNeedsBiometrics:
+				"You need a fingerprint or face set up on this phone. If you haven't added one yet, add it in your phone's settings first, then come back.",
+			secureSigningOfferSetUpButton: 'Set up secure signing',
+			secureSigningOfferNotNowButton: 'Not now',
+			secureSigningOfferLaterHint: 'You can also set it up later in Settings > Secure Signing.',
 			warningIrrevocableAction: 'WARNING: This is an irrevocable action; proceed with caution.',
 			typeIConfirm: 'Type "I confirm" to continue',
 			confirmIfSure: '"I confirm" if you are sure',
@@ -2202,6 +2213,16 @@ const resources = {
 			signingKeyProvisioningRecoveryUnsupportedOsBody:
 				'Reemplazar una clave de firma requiere Android 11 o una versión más reciente. Este dispositivo usa una versión anterior, por lo que su clave de firma no se puede reemplazar aquí — pídele a un funcionario que invite a este dispositivo nuevamente.',
 			settingsSigningKeyRow: 'Firma Segura',
+			secureSigningOfferHeading: 'Configura primero la firma segura',
+			secureSigningOfferWhy:
+				'Los funcionarios y custodios de clave firman lo que hacen en esta aplicación: crear o unirse a una red, aprobar votantes y ocupar un puesto de custodio de clave. Tu firma sale de una clave guardada en el hardware seguro de este teléfono, que se desbloquea con tu huella o tu rostro. La clave nunca sale de este teléfono.',
+			secureSigningOfferBenefit:
+				'Si la configuras ahora, esos pasos no se detendrán a mitad de camino para pedírtela.',
+			secureSigningOfferNeedsBiometrics:
+				'Necesitas una huella o un rostro configurado en este teléfono. Si aún no lo has agregado, hazlo primero en los ajustes del teléfono y luego vuelve.',
+			secureSigningOfferSetUpButton: 'Configurar firma segura',
+			secureSigningOfferNotNowButton: 'Ahora no',
+			secureSigningOfferLaterHint: 'También puedes configurarla más tarde en Ajustes > Firma Segura.',
 			warningIrrevocableAction:
 				'¡ATENCIÓN: Esta es una acción irrevocable; proceda con precaución.',
 			typeIConfirm: 'Escribe "Confirmo" para continuar',

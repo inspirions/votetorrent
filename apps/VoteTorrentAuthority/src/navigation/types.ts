@@ -129,7 +129,11 @@ export type RootStackParamList = {
 	// route's own param hygiene. No third `no-key-yet` value: that condition reuses `first-run`
 	// (see 49-UI-SPEC.md), since visually and copy-wise it is the identical variant — only *how*
 	// the screen was reached differs, not what it renders.
-	ProvisionSigningKey: { reason: 'first-run' | 'invalidated' };
+	// autoStart: the officer already chose "Set up secure signing" on the first-launch offer, so the
+	// first-run ceremony starts on arrival instead of asking for a second press.
+	ProvisionSigningKey: { reason: 'first-run' | 'invalidated'; autoStart?: boolean };
+	// The first-launch secure signing offer (screens/users/SecureSigningOfferScreen.tsx). No params.
+	SecureSigningOffer: undefined;
 	// Phase 51 plan 51-10 (D-06/D-19) — the route for AssociationRequestStatusScreen, the
 	// read-only association-request status screen. Deliberately placed OUTSIDE the
 	// RegistrationInbox..RegistrantsList block above (phase48Routes.test.tsx's T-48-21-01

@@ -199,6 +199,9 @@ describe('D-09/D-13/D-14 rollout completeness: every createDeviceSigner call sit
 			// target across AddNetworkScreen and NetworkDetailsScreen (which is exactly the
 			// per-screen duplication this test exists to prevent).
 			path.join('hooks', 'useRecoveryKeyRegistrationGate.ts'),
+			// The first-launch secure signing offer's "Set up" action. A HOOK for the same reason:
+			// the offer screen asks, the hook owns the navigation target.
+			path.join('hooks', 'useSecureSigningOffer.ts'),
 			path.join('screens', 'settings', 'SettingsScreen.tsx'),
 		]);
 		for (const rel of matches) {

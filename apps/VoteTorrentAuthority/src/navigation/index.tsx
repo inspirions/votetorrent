@@ -69,6 +69,9 @@ import RegistrantDetailScreen from "../screens/registration/RegistrantDetailScre
 import AttestationProvisioningStatusScreen from "../screens/registration/AttestationProvisioningStatusScreen";
 // Phase 49 plan 49-10 (D-14) — the officer-facing signing-key provisioning/recovery screen.
 import ProvisionSigningKeyScreen from "../screens/users/ProvisionSigningKeyScreen";
+// First launch of a fresh install: secure signing is offered up front, before any flow needs it.
+import SecureSigningOfferScreen from "../screens/users/SecureSigningOfferScreen";
+import { useSecureSigningOfferOnLaunch } from "../hooks/useSecureSigningOffer";
 import PairBrowserScreen from "../screens/dashboard/PairBrowserScreen";
 import NetworkOwnersScreen from "../screens/settings/NetworkOwnersScreen";
 import PairedBrowsersScreen from "../screens/dashboard/PairedBrowsersScreen";
@@ -169,6 +172,8 @@ const TabNavigator = () => {
 	const { colors } = useTheme() as ExtendedTheme;
 	const { t } = useTranslation();
 	const taskCount = useTaskCount();
+	// Home mounts once AppProvider has booted: offer secure signing if this is a fresh install.
+	useSecureSigningOfferOnLaunch();
 
 	return (
 		<Tab.Navigator
@@ -572,6 +577,13 @@ export const RootNavigator = () => {
 				name="ProvisionSigningKey"
 				component={ProvisionSigningKeyScreen}
 				options={{ title: t("signingKeyProvisioningScreenTitle") }}
+			/>
+			{/* The first-launch secure signing offer: full screen, no header. No swipe-away on iOS
+			    (the officer picks Set up or Not now); Android Back still leaves and counts as Not now. */}
+			<Stack.Screen
+				name="SecureSigningOffer"
+				component={SecureSigningOfferScreen}
+				options={{ headerShown: false, gestureEnabled: false, animation: "fade" }}
 			/>
 			{/* Pair a browser: this officer pairs their own browser. Pushed from
 			    Settings (and from the paired-browsers list), so it uses the same
