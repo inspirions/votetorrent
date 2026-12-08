@@ -29,11 +29,11 @@ function scriptedPort (restBridgeUrl: string | null): ScriptedPort {
     mutates: 0,
     query: async <T>(sql: string, params: Record<string, unknown>): Promise<T[]> => {
       queries.push({ sql, params })
-      if (sql.includes('from AuthorityIntakePolicy')) {
+      if (sql.includes('from Registration.AuthorityIntakePolicy')) {
         return restBridgeUrl === null ? [] : [{ Revision: 1, RestBridgeUrl: restBridgeUrl, ReassociationMode: 'manual', SetAt: null } as T]
       }
-      if (sql.includes('from AssociationRequestStaging')) return [{ RequestId: 'assoc-1' } as T]
-      if (sql.includes('from RegistrationRequestStaging')) return [{ RequestId: 'reg-1' } as T]
+      if (sql.includes('from Registration.AssociationRequestStaging')) return [{ RequestId: 'assoc-1' } as T]
+      if (sql.includes('from Registration.RegistrationRequestStaging')) return [{ RequestId: 'reg-1' } as T]
       return []
     },
     mutate: async () => {
@@ -131,7 +131,7 @@ describe('voter request compose', () => {
     const own = port.queries.filter((q) => q.sql.includes('RequestStaging'))
     expect(own).to.have.length(2)
     for (const q of own) expect(q.params).to.deep.equal({ strandId: STRAND_ID, requesterKey: KEY })
-    expect(port.queries.filter((q) => q.sql.includes('from AuthorityIntakePolicy'))).to.have.length(1)
+    expect(port.queries.filter((q) => q.sql.includes('from Registration.AuthorityIntakePolicy'))).to.have.length(1)
     expect(port.mutates).to.equal(0)
   })
 

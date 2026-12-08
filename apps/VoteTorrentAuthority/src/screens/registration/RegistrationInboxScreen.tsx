@@ -218,7 +218,7 @@ export default function RegistrationInboxScreen() {
 	);
 
 	// A request that arrives (or another officer's decision) while the inbox is on screen re-reads the first page.
-	useStrandChanges(["App.RegistrationRequest", "App.RegistrationDecision"], () => {
+	useStrandChanges(["Registration.RegistrationRequest", "Registration.RegistrationDecision"], () => {
 		loadFirstPage();
 	}, "authority-registration-inbox");
 

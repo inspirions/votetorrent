@@ -123,7 +123,7 @@ export async function readIntakePolicyFrom (port: IntakeQueryPort, authorityId: 
     throw new IntakeError('invalid-argument', 'readIntakePolicyFrom: authorityId must be a non-empty string')
   }
   const rows = await port.query<RawPolicyRow>(
-    'select Revision, RestBridgeUrl, ReassociationMode, SetAt from AuthorityIntakePolicy where AuthorityId = :authorityId order by Revision desc limit 1',
+    'select Revision, RestBridgeUrl, ReassociationMode, SetAt from Registration.AuthorityIntakePolicy where AuthorityId = :authorityId order by Revision desc limit 1',
     { authorityId }
   )
   return normalizeIntakePolicyRow(authorityId, rows[0])

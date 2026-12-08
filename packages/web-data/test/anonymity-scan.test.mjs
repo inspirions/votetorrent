@@ -291,7 +291,7 @@ const EXPECTED_FORBIDDEN_SAMPLE = Object.freeze([
 /** One realistic SQL fixture per sampled name — the one-fixture-per-matcher discipline. */
 const MATCHER_FIXTURES = Object.freeze([
 	['RegistrantSelective', `const q = 'select SelectiveDetails from RegistrantSelective where RegistrantId = :id';`],
-	['RegistrationBridgeKey', `const q = 'select Key from RegistrationBridgeKey where Id = :id';`],
+	['RegistrationBridgeKey', `const q = 'select Key from Registration.RegistrationBridgeKey where Id = :id';`],
 	['OnboardingTaskExtension', `const q = 'select TaskId from Task T join OnboardingTaskExtension O on O.TaskId = T.Id';`],
 	['ProposedElection', `const q = 'select Title from ProposedElection where Id = :id';`],
 ]);

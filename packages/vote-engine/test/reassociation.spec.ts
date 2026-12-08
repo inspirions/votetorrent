@@ -405,7 +405,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
   }
 
   async function readChallengeNonce (requestId: string): Promise<string> {
-    const row = await fixture.auth.ctx.db.prepare('select ChallengeNonce from AssociationRequest where Id = :id').get({ id: requestId })
+    const row = await fixture.auth.ctx.db.prepare('select ChallengeNonce from Registration.AssociationRequest where Id = :id').get({ id: requestId })
     const nonce = row?.ChallengeNonce as string | undefined
     if (!nonce) throw new Error(`readChallengeNonce: no ChallengeNonce for requestId=${requestId}`)
     return nonce
@@ -479,7 +479,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(approval.matchMethod).to.equal('code')
       expect(approval.devicesToRetire).to.deep.equal([deviceA.publicHex])
 
-      const cRow = await fixture.auth.ctx.db.prepare('select Status, ChallengeNonce from AssociationRequest where Id = :id').get({ id: requestId })
+      const cRow = await fixture.auth.ctx.db.prepare('select Status, ChallengeNonce from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       expect(cRow?.Status).to.equal('c')
       expect(cRow?.ChallengeNonce).to.equal(approval.challengeNonce)
 
@@ -529,7 +529,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       const result = await associationEngine.rejectReassociation(requestId, officerSign, transport)
       expect(result.reason).to.equal(REASSOCIATION_NOT_APPROVED_REASON)
 
-      const row = await fixture.auth.ctx.db.prepare('select Status, RejectionReason from AssociationRequest where Id = :id').get({ id: requestId })
+      const row = await fixture.auth.ctx.db.prepare('select Status, RejectionReason from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       expect(row?.Status).to.equal('r')
       expect(row?.RejectionReason).to.equal(REASSOCIATION_NOT_APPROVED_REASON)
 
@@ -547,7 +547,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
   })
 
   async function countAttestationChallenges (deviceKey: string): Promise<number> {
-    const row = await fixture.auth.ctx.db.prepare('select count(*) as n from AttestationChallenge where DeviceKey = :deviceKey').get({ deviceKey })
+    const row = await fixture.auth.ctx.db.prepare('select count(*) as n from Registration.AttestationChallenge where DeviceKey = :deviceKey').get({ deviceKey })
     return Number(row?.n ?? 0)
   }
 
@@ -577,7 +577,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       const summary = await rejectingEngine.processPendingReassociations(fixture.auth.authority.id, officerSign, transport, fixture.opener)
       expect(summary.rejected).to.equal(1)
 
-      const row = await fixture.auth.ctx.db.prepare('select Status, RejectionReason from AssociationRequest where Id = :id').get({ id: requestId })
+      const row = await fixture.auth.ctx.db.prepare('select Status, RejectionReason from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       expect(row?.Status).to.equal('r')
       expect(row?.RejectionReason).to.equal('attestation-verification-failed')
 
@@ -603,7 +603,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
 
       const summary = await associationEngine.processPendingReassociations(fixture.auth.authority.id, officerSign, transport, fixture.opener)
       expect(summary.challengesIssued).to.equal(1)
-      const row = await fixture.auth.ctx.db.prepare('select Status from AssociationRequest where Id = :id').get({ id: requestId })
+      const row = await fixture.auth.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       expect(row?.Status).to.equal('c')
 
       await stageSentinelAttestation(transport, requestId, deviceB, makeDeviceAttestation())
@@ -627,7 +627,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
 
       const summary = await associationEngine.processPendingReassociations(fixture.auth.authority.id, officerSign, transport, fixture.opener)
       expect(summary.awaitingReview).to.be.greaterThan(0)
-      const row = await fixture.auth.ctx.db.prepare('select Status from AssociationRequest where Id = :id').get({ id: requestId })
+      const row = await fixture.auth.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       expect(row?.Status).to.equal('p')
 
       const review = await associationEngine.getReassociationReview(requestId, transport, fixture.opener, { registrantId: r1.registrantId })
@@ -885,7 +885,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
     }
 
     async function status (fx: Awaited<ReturnType<typeof setup>>): Promise<string> {
-      const row = await fx.ctx.db.prepare('select Status from AssociationRequest where Id = :id').get({ id: fx.requestId })
+      const row = await fx.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: fx.requestId })
       return String(row?.Status)
     }
 
@@ -923,11 +923,11 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(summary.challengesIssued).to.equal(1)
       expect(await status(fx)).to.equal('c')
       expect(fx.published.map((d) => d.status)).to.deep.equal(['c'])
-      const challenge = await fx.ctx.db.prepare('select RegistrantId from AttestationChallenge where DeviceKey = :k').get({ k: fx.device.publicHex })
+      const challenge = await fx.ctx.db.prepare('select RegistrantId from Registration.AttestationChallenge where DeviceKey = :k').get({ k: fx.device.publicHex })
       expect(challenge?.RegistrantId).to.equal(fx.registrantId)
 
       // The device answers; the association write derives from the same reached review.
-      const nonceRow = await fx.ctx.db.prepare('select ChallengeNonce from AssociationRequest where Id = :id').get({ id: fx.requestId })
+      const nonceRow = await fx.ctx.db.prepare('select ChallengeNonce from Registration.AssociationRequest where Id = :id').get({ id: fx.requestId })
       const answer = { requestId: fx.requestId, nonce: String(nonceRow!.ChallengeNonce), attestation: makeDeviceAttestation() }
       fx.staged.push({ version: 1, requestId: fx.requestId, answer, requesterKey: fx.device.publicHex, signature: makeCallbackSigner(fx.device), stagedAt: toIsoZDatetime(Date.now()), cursor: '1' })
       const done = await fx.engine.processPendingReassociations(fx.authorityId, fx.threshAuth.holders[0]!.sign, fx.intake, fx.opener)
@@ -966,7 +966,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
         makeCallbackSigner(device)
       )
       const intake = fx.intake as any
-      const statusOf = async () => String((await fx.ctx.db.prepare('select Status from AssociationRequest where Id = :id').get({ id: requestId }))?.Status)
+      const statusOf = async () => String((await fx.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: requestId }))?.Status)
 
       const first = await fx.engine.processPendingAssociationRequests(fx.authorityId, fx.threshAuth.holders[0]!.sign, intake)
       expect(first.challengesIssued).to.equal(0)
@@ -983,7 +983,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(second.challengesIssued).to.equal(1)
       expect(await statusOf()).to.equal('c')
 
-      const nonceRow = await fx.ctx.db.prepare('select ChallengeNonce from AssociationRequest where Id = :id').get({ id: requestId })
+      const nonceRow = await fx.ctx.db.prepare('select ChallengeNonce from Registration.AssociationRequest where Id = :id').get({ id: requestId })
       const answer = { requestId, nonce: String(nonceRow!.ChallengeNonce), attestation: makeDeviceAttestation() }
       fx.staged.push({ version: 1, requestId, answer, requesterKey: device.publicHex, signature: makeCallbackSigner(device), stagedAt: toIsoZDatetime(Date.now()), cursor: '1' })
       const third = await fx.engine.processPendingAssociationRequests(fx.authorityId, fx.threshAuth.holders[0]!.sign, intake)
@@ -994,9 +994,9 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
 
     it('no write carries out a decision before its review reaches the threshold', async () => {
       const fx = await setup()
-      const before = await fx.ctx.db.prepare("select count(*) as n from AttestationChallenge").get({})
+      const before = await fx.ctx.db.prepare("select count(*) as n from Registration.AttestationChallenge").get({})
       await fx.engine.approveReassociation(fx.requestId, { registrantId: fx.registrantId }, fx.threshAuth.holders[0]!.sign, fx.intake, fx.opener)
-      const after = await fx.ctx.db.prepare("select count(*) as n from AttestationChallenge").get({})
+      const after = await fx.ctx.db.prepare("select count(*) as n from Registration.AttestationChallenge").get({})
       expect(Number(after?.n)).to.equal(Number(before?.n))
       expect(fx.published).to.have.length(0)
     })
@@ -1048,7 +1048,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
         console.log = originalLog
       }
 
-      const tablesToScan = ['AssociationRequest', 'AssociationDecision', 'AttestationChallenge', 'AdminSigning', 'Association', 'AssociationPrivate', 'AttestationVerdict']
+      const tablesToScan = ['Registration.AssociationRequest', 'Registration.AssociationDecision', 'Registration.AttestationChallenge', 'AdminSigning', 'Association', 'AssociationPrivate', 'Registration.AttestationVerdict']
       for (const table of tablesToScan) {
         const rows: Array<Record<string, unknown>> = []
         for await (const row of fixture.auth.ctx.db.eval(`select * from ${table}`, {})) rows.push(row as Record<string, unknown>)

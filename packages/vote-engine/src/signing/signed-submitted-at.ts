@@ -35,9 +35,9 @@ export function submittedAtCandidates (stored: string): string[] {
 // Fixed SQL per table: the table's own SignatureValid CHECK expression with :candidate in place
 // of SubmittedAt. No identifier is ever interpolated.
 const REGISTRATION_SQL =
-  'select SignatureValid(Digest(Id, AuthorityId, RequesterKey, IssuerType, BridgeId, PayloadCid, :candidate), RequesterSignature, RequesterKey) as ok from RegistrationRequest where Id = :requestId'
+  'select SignatureValid(Digest(Id, AuthorityId, RequesterKey, IssuerType, BridgeId, PayloadCid, :candidate), RequesterSignature, RequesterKey) as ok from Registration.RegistrationRequest where Id = :requestId'
 const ASSOCIATION_SQL =
-  'select (SignatureValid(Digest(Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, :candidate), RequesterSignature, DeviceKey) or SignatureValidP256(Digest(Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, :candidate), RequesterSignature, DeviceKey)) as ok from AssociationRequest where Id = :requestId'
+  'select (SignatureValid(Digest(Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, :candidate), RequesterSignature, DeviceKey) or SignatureValidP256(Digest(Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, :candidate), RequesterSignature, DeviceKey)) as ok from Registration.AssociationRequest where Id = :requestId'
 
 export async function resolveSignedSubmittedAt (
   db: EngineContext['db'],

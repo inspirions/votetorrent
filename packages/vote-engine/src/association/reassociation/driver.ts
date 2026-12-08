@@ -144,7 +144,7 @@ interface SentinelRequestRow {
 
 async function loadRequestRow (db: Database, requestId: string): Promise<SentinelRequestRow | undefined> {
   const row = await db
-    .prepare('select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from AssociationRequest where Id = :requestId')
+    .prepare('select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from Registration.AssociationRequest where Id = :requestId')
     .get({ requestId })
   if (!row) return undefined
   return {
@@ -312,7 +312,7 @@ export async function listPendingReassociations (
 ): Promise<ReassociationReview[]> {
   const rows: SentinelRequestRow[] = []
   for await (const row of host.ctx.db.eval(
-    "select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status = 'p' order by SubmittedAt desc",
+    "select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status = 'p' order by SubmittedAt desc",
     { rowAuthorityId: authorityId, sentinel: REASSOCIATION_UNRESOLVED_REGISTRANT_ID }
   )) {
     rows.push({
@@ -394,7 +394,7 @@ export async function republishUndecided (
   // row is counted as a failure and skipped instead of aborting the whole scan.
   const rawRows: Array<Record<string, unknown>> = []
   for await (const row of host.ctx.db.eval(
-    "select Id, DeviceKey, Status, ChallengeNonce, RejectionReason, DecidedAt from AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status <> 'p'",
+    "select Id, DeviceKey, Status, ChallengeNonce, RejectionReason, DecidedAt from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status <> 'p'",
     { rowAuthorityId: authorityId, sentinel: REASSOCIATION_UNRESOLVED_REGISTRANT_ID }
   )) {
     rawRows.push(row as Record<string, unknown>)
@@ -403,7 +403,7 @@ export async function republishUndecided (
 
   const decided = new Set<string>()
   for await (const row of host.ctx.db.eval(
-    'select RequestId, Status from AssociationDecision where AuthorityId = :rowAuthorityId',
+    'select RequestId, Status from Registration.AssociationDecision where AuthorityId = :rowAuthorityId',
     { rowAuthorityId: authorityId }
   )) {
     try {
@@ -486,7 +486,7 @@ export async function processPendingReassociations (
   // R1 — resolution + D-46 routing for every sentinel 'p' row.
   const pendingRows: SentinelRequestRow[] = []
   for await (const row of host.ctx.db.eval(
-    "select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status = 'p'",
+    "select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, SubmittedAt, ReceivedAt, Status from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :sentinel and Status = 'p'",
     { rowAuthorityId: authorityId, sentinel: REASSOCIATION_UNRESOLVED_REGISTRANT_ID }
   )) {
     pendingRows.push({
@@ -568,7 +568,7 @@ export async function processPendingReassociations (
   for (const doc of stagedAnswers) {
     const rowC = await host.ctx.db
       .prepare(
-        "select Id, RegistrantId, ChallengeNonce from AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c'"
+        "select Id, RegistrantId, ChallengeNonce from Registration.AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c'"
       )
       .get({ id: doc.requestId, rowAuthorityId: authorityId })
     if (!rowC) continue
@@ -596,7 +596,7 @@ export async function processPendingReassociations (
       }
 
       const challengeRow = await host.ctx.db
-        .prepare('select RegistrantId from AttestationChallenge where Nonce = :nonce')
+        .prepare('select RegistrantId from Registration.AttestationChallenge where Nonce = :nonce')
         .get({ nonce: challengeNonce })
 
       let registrantId: string
@@ -822,7 +822,7 @@ export async function getDeviceRetirement (
   }
 
   const row = await host.ctx.db
-    .prepare("select RequestId, DecidedAt from AssociationDecision where RevokesDeviceKey = :deviceKey and Status = 'a' order by DecidedAt asc limit 1")
+    .prepare("select RequestId, DecidedAt from Registration.AssociationDecision where RevokesDeviceKey = :deviceKey and Status = 'a' order by DecidedAt asc limit 1")
     .get({ deviceKey })
   if (!row) return undefined
   return {
@@ -863,7 +863,7 @@ export async function getRegistrationCodeHolderKey (host: ReassociationHost, reg
   const authorityId = asText(registrantRow.AuthorityId, 'Registrant.AuthorityId')
 
   const direct = await host.ctx.db
-    .prepare("select RequesterKey from RegistrationRequest where Id = :registrantId and AuthorityId = :authorityId and Status = 'a' and IssuerType = 'registrant'")
+    .prepare("select RequesterKey from Registration.RegistrationRequest where Id = :registrantId and AuthorityId = :authorityId and Status = 'a' and IssuerType = 'registrant'")
     .get({ registrantId, authorityId })
   if (direct) return asText(direct.RequesterKey, 'RegistrationRequest.RequesterKey')
 
@@ -873,7 +873,7 @@ export async function getRegistrationCodeHolderKey (host: ReassociationHost, reg
   if (reg === undefined) return undefined
 
   const row = await host.ctx.db
-    .prepare('select RequesterKey from RegistrationRequest where Id = :requestId')
+    .prepare('select RequesterKey from Registration.RegistrationRequest where Id = :requestId')
     .get({ requestId: reg.requestId })
   if (!row) return undefined
   return asText(row.RequesterKey, 'RegistrationRequest.RequesterKey')

@@ -466,7 +466,7 @@ export class IntakeEngine {
     try {
       const nonce = await seedSignedMutation(ctx, authorityId, 'vrg' as Scope, tid, digestExpr, digestParams, sign)
       await ctx.db.exec(
-        `insert into AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt)
+        `insert into Registration.AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt)
          with context SigningNonce = :signingNonce, Tid = ${tid}
          values (:rowAuthorityId, :revision, :restBridgeUrl, :reassociationMode, :setAt)`,
         {
@@ -519,7 +519,7 @@ export class IntakeEngine {
     try {
       nonce = await seedSignedMutation(ctx, authorityId, 'vrg' as Scope, tid, digestExpr, digestParams, sign, { ownsTransaction: false })
       await ctx.db.exec(
-        `insert into AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt, SigningNonce, SigningTid)
+        `insert into Registration.AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt, SigningNonce, SigningTid)
          with context SigningNonce = null, Tid = null
          values (:rowAuthorityId, :proposalRevision, :restBridgeUrl, :reassociationMode, :setAt, :signingNonce, :signingTid)`,
         { rowAuthorityId: authorityId, proposalRevision: -revision, restBridgeUrl, reassociationMode, setAt, signingNonce: nonce, signingTid: tid }

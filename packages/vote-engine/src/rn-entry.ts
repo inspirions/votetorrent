@@ -20,6 +20,9 @@ export { verifySigP256 } from './database/initialize.js'
 export { registerDbPlugins } from './database/initialize.js'
 // cadre-core `strandDatabaseSetup`: VoteTorrent's SQL functions on each strand database before its schema applies.
 export { registerVoteTorrentFunctions } from './database/initialize.js'
+// The Registration intake schema (registration.qsql): applied by the engine on every strand open, since
+// Sereus applies only the core `App` schema.
+export { ensureRegistrationSchema, REGISTRATION_SCHEMA_NAME } from './database/initialize.js'
 export { NetworksEngine } from './networks/networks-engine.js'
 // Spike 100: a voter joins an authority's network from a join code.
 export { NETWORK_JOIN_CODE_PREFIX, NETWORK_JOIN_CODE_PREFIX_V2, CADRE_INVITATION_PREFIX_EXPECTED, encodeNetworkJoinCode, decodeNetworkJoinCode, looksLikeJoinCode, MIN_JOIN_TIMEOUT_MS, MAX_JOIN_TIMEOUT_MS, isValidJoinTimeoutMs } from './networks/join-code.js'
@@ -101,7 +104,7 @@ export type { DigestVector } from './database/digest-vectors.js'
 // vote-core/schema/votetorrent.qsql). The app-layer strand-backed DbFactory
 // passes this into CadreNode.addStrand's sAppConfig.schema (P2P-03) so the
 // strand DB and the LevelDB path declare the SAME schema — no drift.
-export { VOTETORRENT_SCHEMA_SQL } from './database/schema-sql.js'
+export { VOTETORRENT_SCHEMA_SQL, REGISTRATION_SCHEMA_SQL } from './database/schema-sql.js'
 export { VOTETORRENT_SCHEMA_VERSION } from './database/schema-version.js'
 // Phase 62 Plan 04 (D-03/D-04/D-13/D-18/D-25): the crypto module, re-exported
 // by name (never `export *`) for its RN consumers — 62-14 (intake

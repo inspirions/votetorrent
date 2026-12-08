@@ -364,7 +364,7 @@ export default function ConfirmationScreen() {
 	// The poll stays as the fallback; a decision landing on the strand reads at once (readOutcomeNowRef).
 	const readOutcomeNowRef = useRef<(() => void) | undefined>(undefined);
 	useStrandChanges(
-		['App.RegistrationDecision', 'App.RegistrationRequest'],
+		['Registration.RegistrationDecision', 'Registration.RegistrationRequest'],
 		() => readOutcomeNowRef.current?.(),
 		'voter-registration-outcome',
 	);

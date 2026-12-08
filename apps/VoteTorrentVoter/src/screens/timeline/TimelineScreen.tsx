@@ -156,7 +156,7 @@ export default function TimelineScreen() {
 	const [registrationTick, setRegistrationTick] = useState(0);
 	const [voteTick, setVoteTick] = useState(0);
 	useStrandChanges(['App.Election', 'App.ElectionRevision', 'App.Ballot', 'App.ElectionKey'], () => setReloadNonce(n => n + 1), 'voter-timeline-election');
-	useStrandChanges(['App.RegistrationDecision', 'App.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-timeline-registration');
+	useStrandChanges(['Registration.RegistrationDecision', 'Registration.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-timeline-registration');
 	useStrandChanges(['App.VoteBlock', 'App.VoteBlockVoter'], () => setVoteTick(n => n + 1), 'voter-timeline-votes');
 	// D-06/D-23 (59-09): the registrationEnds row's status panel. `electionId` is captured
 	// separately from `state` so the registration-status effect below can depend on it without

@@ -28,7 +28,7 @@ import {
 const ALLOWED: readonly string[] = Object.freeze(['authority', 'network', ...CALL_APPROVAL_ARG_KEYS])
 
 const ASSOCIATIONS_SQL = 'select count(*) as n from Association'
-const CHALLENGES_SQL = "select count(*) as n from AssociationDecision where Status = 'c'"
+const CHALLENGES_SQL = "select count(*) as n from Registration.AssociationDecision where Status = 'c'"
 
 function delta(before: AttestationVerdictCounts, after: AttestationVerdictCounts, kind: 'token' | 'platform'): { accepted: number, refused: number } {
   return { accepted: after[kind].accepted - before[kind].accepted, refused: after[kind].refused - before[kind].refused }

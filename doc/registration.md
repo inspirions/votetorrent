@@ -12,6 +12,16 @@ The VoteTorrent voter registration system fundamentally provides the rules gover
 - We will provide a reference implementation that can be implemented in app, or a dedicated service. There will be a basic filesystem based implementation, and a web-hook/REST based implementation for bridging with another system.
 - We will encourage transparency, by giving transparency statistics and a rating.
 
+### The Registration schema (intake)
+
+Registration intake is a separate Quereus schema, `Registration` (`packages/vote-core/schema/registration.qsql`), apart from the core schema (`votetorrent.qsql`). The split lets an external registration system run intake through the REST or filesystem bridges without being part of the core app.
+
+- **In `Registration`:** `RegistrationRequest`, `RegistrationRequestStaging`, `RegistrationDecision`, `AssociationRequest`, `AssociationRequestStaging`, `AssociationAttestationStaging`, `AssociationDecision`, `AuthorityIntakePolicy`, `RegistrationBridgeKey`, `AttestationChallenge`, `AttestationVerdict`, and their code views (`RegistrationRequestStatus`, `RegistrationRequestIssuer`, `AssociationRequestStatus`, `RegistrationDecisionStatus`, `AssociationMatchMethod`, `ReassociationMode`, `AttestationVerdictResult`).
+- **In the core schema:** everything vote validation reads: `Registrant` and its tiers, `Association`, `AssociationPrivate`, `ElectionRegistrant`, `PollingDevice`, the per-election registration policies and the signing-task extensions.
+- **Applying it:** a local store gets both schemas from `initDB`. On a network strand Sereus applies only the core schema (named `App` there), so the engine applies `Registration` itself on every open (`ensureRegistrationSchema`). A strand restores the `Registration` tables from storage on restart, so a re-open changes nothing.
+- **Cross-schema references:** a `Registration` constraint that reads a core table names its schema path (`with schema Registration, App, main`). A core constraint that reads an intake table qualifies it (`Registration.RegistrationRequest`). Engine SQL always qualifies intake tables, and no session schema path includes `Registration`.
+- **Schema version 5:** a network founded on version 4 or earlier holds the intake tables in `App`. Recreate such networks: nothing migrates their intake rows into `Registration`.
+
 ### Public Election Network schema
 
 Registrant

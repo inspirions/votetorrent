@@ -37,7 +37,7 @@ function instantOf (value: unknown, column: string): number {
 /** `undefined` when no such request exists. */
 export async function readStaleCloseFacts (db: Database, requestId: string, nowMs: number): Promise<StaleCloseFacts | undefined> {
   const row = await db
-    .prepare('select AuthorityId, Status, SubmittedAt, ReceivedAt from RegistrationRequest where Id = :requestId')
+    .prepare('select AuthorityId, Status, SubmittedAt, ReceivedAt from Registration.RegistrationRequest where Id = :requestId')
     .get({ requestId })
   if (!row) return undefined
   const authorityId = asText(row.AuthorityId, 'RegistrationRequest.AuthorityId')

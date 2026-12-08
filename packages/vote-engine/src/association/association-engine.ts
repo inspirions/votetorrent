@@ -326,7 +326,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       const signingNonce = await this.seedVrgMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback))
 
       await ctx.db.exec(
-        `insert into AttestationChallenge (Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId)
+        `insert into Registration.AttestationChallenge (Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId)
          with context SigningNonce = :signingNonce, Tid = ${tid}
          values (:nonce, :authorityId, :registrantId, :deviceKey, :electionId)`,
         {
@@ -352,7 +352,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const tid = await allocateTid(ctx.db, 'association')
     try {
       const row = await ctx.db
-        .prepare('select AuthorityId from AttestationChallenge where Nonce = :nonce')
+        .prepare('select AuthorityId from Registration.AttestationChallenge where Nonce = :nonce')
         .get({ nonce })
       if (!row) {
         throw new Error(`removeAttestationChallenge: AttestationChallenge not found for nonce=${nonce}`)
@@ -367,7 +367,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // D-10 (51-05): the `with context` clause's `now` param is GONE — `context.now` was used
       // by nothing in this table except the removed `ExpirationFuture` CHECK.
       await ctx.db.exec(
-        `delete from AttestationChallenge
+        `delete from Registration.AttestationChallenge
          with context SigningNonce = :signingNonce, Tid = ${tid}
          where Nonce = :nonce`,
         { nonce, signingNonce }
@@ -461,7 +461,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
 
     const challengeRow = await ctx.db
       .prepare(
-        'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from AttestationChallenge where Nonce = :nonce and RegistrantId = :registrantId and DeviceKey = :deviceKey'
+        'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from Registration.AttestationChallenge where Nonce = :nonce and RegistrantId = :registrantId and DeviceKey = :deviceKey'
       )
       .get({ nonce, registrantId: challengeRegistrantId, deviceKey })
     if (!challengeRow) {
@@ -827,7 +827,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     )
     // D-10 (51-05): the `with context` clause's `now` param is GONE from this table.
     await ctx.db.exec(
-      `delete from AttestationChallenge
+      `delete from Registration.AttestationChallenge
        with context SigningNonce = :signingNonce, Tid = ${consumeTid}
        where Nonce = :nonce`,
       { nonce, signingNonce: consumeNonce }
@@ -947,8 +947,8 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const out: AttestationChallenge[] = []
     try {
       const sql = registrantId === undefined
-        ? 'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from AttestationChallenge'
-        : 'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from AttestationChallenge where RegistrantId = :registrantId'
+        ? 'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from Registration.AttestationChallenge'
+        : 'select Nonce, AuthorityId, RegistrantId, DeviceKey, ElectionId from Registration.AttestationChallenge where RegistrantId = :registrantId'
       const params: Record<string, string> = registrantId === undefined ? {} : { registrantId }
       for await (const row of ctx.db.eval(sql, params)) {
         out.push({
@@ -1043,7 +1043,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // original error is rethrown.
       const readNextSequence = async (): Promise<number> => {
         const seqRow = await ctx.db
-          .prepare('select coalesce(max(Sequence), -1) + 1 as n from AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey')
+          .prepare('select coalesce(max(Sequence), -1) + 1 as n from Registration.AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey')
           .get({ registrantId, deviceKey })
         return Number(seqRow?.n ?? 0)
       }
@@ -1093,7 +1093,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       }
       const ownRowLanded = async (seq: number): Promise<boolean> => {
         const row = await ctx.db
-          .prepare('select Verdict, Reason, VerifiedAt from AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey and Sequence = :sequence')
+          .prepare('select Verdict, Reason, VerifiedAt from Registration.AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey and Sequence = :sequence')
           .get({ registrantId, deviceKey, sequence: seq })
         if (row === null || row === undefined) return false
         const reason = verification.reason ?? null
@@ -1110,7 +1110,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
 
         try {
           await ctx.db.exec(
-            `insert into AttestationVerdict (RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt)
+            `insert into Registration.AttestationVerdict (RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt)
              with context Tid = ${tid}, now = :now
              values (:registrantId, :deviceKey, :sequence, :verdict, :reason, :verifiedAt)`,
             {
@@ -1170,8 +1170,8 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const out: AttestationVerdict[] = []
     try {
       const sql = deviceKey === undefined
-        ? 'select RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt from AttestationVerdict where RegistrantId = :registrantId order by DeviceKey asc, Sequence asc'
-        : 'select RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt from AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey order by DeviceKey asc, Sequence asc'
+        ? 'select RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt from Registration.AttestationVerdict where RegistrantId = :registrantId order by DeviceKey asc, Sequence asc'
+        : 'select RegistrantId, DeviceKey, Sequence, Verdict, Reason, VerifiedAt from Registration.AttestationVerdict where RegistrantId = :registrantId and DeviceKey = :deviceKey order by DeviceKey asc, Sequence asc'
       const params: Record<string, string> = deviceKey === undefined ? { registrantId } : { registrantId, deviceKey }
       for await (const row of ctx.db.eval(sql, params)) {
         out.push({
@@ -1305,7 +1305,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // No signing session exists at INSERT — SigningNonce binds null (D-02: run NO
       // seedSignedMutation, create NO AdminSigning row).
       await ctx.db.exec(
-        `insert into AssociationRequest (
+        `insert into Registration.AssociationRequest (
           Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, RequesterSignature
         )
         with context SigningNonce = :signingNonce, Tid = ${tid}
@@ -1397,7 +1397,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
   ): Promise<AssociationRequestRow> {
     const ctx = this.ctx!
     const row = await ctx.db
-      .prepare('select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce from AssociationRequest where Id = :requestId')
+      .prepare('select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce from Registration.AssociationRequest where Id = :requestId')
       .get({ requestId: answer.requestId })
     if (!row) {
       throw new Error(`validateStagedAttestationAnswer: AssociationRequest not found for requestId=${answer.requestId}`)
@@ -1470,7 +1470,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
   ): Promise<void> {
     const ctx = this.ctx!
     const rowBefore = await ctx.db
-      .prepare('select SubmittedAt, ReceivedAt from AssociationRequest where Id = :id')
+      .prepare('select SubmittedAt, ReceivedAt from Registration.AssociationRequest where Id = :id')
       .get({ id: requestId })
     if (!rowBefore) {
       throw new Error(`writeChallengeTransition: AssociationRequest ${requestId} disappeared before the transition UPDATE`)
@@ -1486,7 +1486,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const signingNonce = await this.seedVrgMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback))
 
     await ctx.db.exec(
-      `update AssociationRequest
+      `update Registration.AssociationRequest
        with context SigningNonce = :signingNonce, Tid = ${tid}
        set Status = :status, ChallengeNonce = :challengeNonce, SubmittedAt = :submittedAt, ReceivedAt = :receivedAt
        where Id = :requestId`,
@@ -1510,7 +1510,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
   ): Promise<string> {
     const ctx = this.ctx!
     const rowBefore = await ctx.db
-      .prepare('select SubmittedAt, ReceivedAt from AssociationRequest where Id = :id')
+      .prepare('select SubmittedAt, ReceivedAt from Registration.AssociationRequest where Id = :id')
       .get({ id: requestId })
     if (!rowBefore) {
       throw new Error(`writeTerminalTransition: AssociationRequest ${requestId} disappeared before the transition UPDATE`)
@@ -1531,7 +1531,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const signingNonce = await this.seedVrgMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback))
 
     await ctx.db.exec(
-      `update AssociationRequest
+      `update Registration.AssociationRequest
        with context SigningNonce = :signingNonce, Tid = ${tid}
        set Status = :status, DecidedAt = :decidedAt, RejectionReason = :rejectionReason, SubmittedAt = :submittedAt, ReceivedAt = :receivedAt
        where Id = :requestId`,
@@ -1584,7 +1584,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const likePattern = `${REASSOCIATION_REJECTION_NONCE_PREFIX}%`
     const rows: Array<{ id: string; challengeNonce: string }> = []
     for await (const row of ctx.db.eval(
-      "select Id, ChallengeNonce from AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'c' and ChallengeNonce like :likePattern",
+      "select Id, ChallengeNonce from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'c' and ChallengeNonce like :likePattern",
       { rowAuthorityId: authorityId, likePattern }
     )) {
       rows.push({ id: asText(row.Id, 'AssociationRequest.Id'), challengeNonce: asText(row.ChallengeNonce, 'AssociationRequest.ChallengeNonce') })
@@ -1688,7 +1688,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // ---------------- LEG 1: pending ('p') rows -> issue challenge, transition to 'c' ----------------
       const pendingRows: Array<{ id: string; registrantId: string; deviceKey: string; electionId?: string }> = []
       for await (const row of ctx.db.eval(
-        "select Id, RegistrantId, DeviceKey, ElectionId from AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'p'",
+        "select Id, RegistrantId, DeviceKey, ElectionId from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'p'",
         { rowAuthorityId: authorityId }
       )) {
         pendingRows.push({
@@ -1816,7 +1816,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
           let stillPending = false
           try {
             const statusRow = await ctx.db
-              .prepare('select Status from AssociationRequest where Id = :id')
+              .prepare('select Status from Registration.AssociationRequest where Id = :id')
               .get({ id: row.id })
             stillPending = statusRow?.Status === 'p'
           } catch { /* cannot tell — leave the challenge alone, the conservative choice */ }
@@ -1836,7 +1836,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       for (const doc of stagedAnswers) {
         const rowC = await ctx.db
           .prepare(
-            "select Id, RegistrantId, ChallengeNonce, SubmittedAt, ReceivedAt from AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c'"
+            "select Id, RegistrantId, ChallengeNonce, SubmittedAt, ReceivedAt from Registration.AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c'"
           )
           .get({ id: doc.requestId, rowAuthorityId: authorityId })
         if (!rowC) {
@@ -2017,7 +2017,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
         ? 'where AuthorityId = :rowAuthorityId'
         : 'where AuthorityId = :rowAuthorityId and Status = :rowStatus'
       const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
-             from AssociationRequest ${where} order by SubmittedAt desc, Id desc${limit === undefined ? '' : ' limit :rowLimit'}`
+             from Registration.AssociationRequest ${where} order by SubmittedAt desc, Id desc${limit === undefined ? '' : ' limit :rowLimit'}`
       const params: Record<string, string | number> = { rowAuthorityId: authorityId }
       if (status !== undefined) params.rowStatus = status
       if (limit !== undefined) params.rowLimit = limit
@@ -2038,7 +2038,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const out: AssociationRequestRead[] = []
     try {
       const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
-             from AssociationRequest where DeviceKey = :rowDeviceKey order by SubmittedAt desc, Id desc`
+             from Registration.AssociationRequest where DeviceKey = :rowDeviceKey order by SubmittedAt desc, Id desc`
       for await (const row of this.ctx.db.eval(sql, { rowDeviceKey: deviceKey })) {
         out.push(this.mapAssociationRequestRow(row))
       }
@@ -2057,7 +2057,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       const row = await this.ctx.db
         .prepare(
           `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
-             from AssociationRequest where Id = :id`
+             from Registration.AssociationRequest where Id = :id`
         )
         .get({ id: requestId })
       if (!row) return undefined

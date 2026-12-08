@@ -2176,7 +2176,7 @@ export class RegistrationEngine implements IRegistrationEngine {
 
       // No signing session exists at INSERT — signingNonce binds null.
       await ctx.db.exec(
-        `insert into RegistrationRequest (
+        `insert into Registration.RegistrationRequest (
           Id, AuthorityId, RequesterKey, IssuerType, BridgeId, Payload, PayloadCid, Status, SubmittedAt, ReceivedAt, RequesterSignature
         )
         with context SigningNonce = :signingNonce, Tid = ${tid}
@@ -2257,7 +2257,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       )
 
       await ctx.db.exec(
-        `insert into RegistrationBridgeKey (Id, AuthorityId, Label, BridgeKey, RevokedAt)
+        `insert into Registration.RegistrationBridgeKey (Id, AuthorityId, Label, BridgeKey, RevokedAt)
         with context SigningNonce = :signingNonce, Tid = ${tid}
         values (:id, :rowAuthorityId, :label, :bridgeKey, :revokedAt)`,
         {
@@ -2285,7 +2285,7 @@ export class RegistrationEngine implements IRegistrationEngine {
     const ctx = this.ctx
     const out: RegistrationBridgeKey[] = []
     for await (const row of ctx.db.eval(
-      'select Id, AuthorityId, Label, BridgeKey from RegistrationBridgeKey where AuthorityId = :authorityId and RevokedAt is null order by Label',
+      'select Id, AuthorityId, Label, BridgeKey from Registration.RegistrationBridgeKey where AuthorityId = :authorityId and RevokedAt is null order by Label',
       { authorityId }
     )) {
       out.push({
@@ -2351,7 +2351,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       // `loadMore` restart the list forever.
       let cursorReceivedAt: string | undefined
       if (cursor !== undefined) {
-        const cursorRow = await ctx.db.prepare('select ReceivedAt from RegistrationRequest where Id = :cursor').get({ cursor })
+        const cursorRow = await ctx.db.prepare('select ReceivedAt from Registration.RegistrationRequest where Id = :cursor').get({ cursor })
         if (!cursorRow) return { rows: [] }
         cursorReceivedAt = asText(cursorRow.ReceivedAt, 'RegistrationRequest.ReceivedAt')
       }
@@ -2521,7 +2521,7 @@ export class RegistrationEngine implements IRegistrationEngine {
           `select R.Id, R.AuthorityId, R.RequesterKey, R.IssuerType, R.BridgeId, R.Payload, R.PayloadCid, R.Status,
                   R.SubmittedAt, R.ReceivedAt, R.DecidedAt, R.DecidingOfficerUserId, R.RejectionReason, R.VerificationCid,
                   B.Label as BridgeLabel
-           from RegistrationRequest R left join RegistrationBridgeKey B on B.Id = R.BridgeId
+           from Registration.RegistrationRequest R left join Registration.RegistrationBridgeKey B on B.Id = R.BridgeId
            where R.Id = :requestId`
         )
         .get({ requestId })
@@ -2623,7 +2623,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       if (hasExclusion) bindings.excludeRequestId = excludeRequestId
       for await (const row of ctx.db.eval(
         `select R.Id, R.DecidedAt, R.RejectionReason, R.DecidingOfficerUserId
-         from RegistrationRequest R
+         from Registration.RegistrationRequest R
          where R.RequesterKey = :requesterKey and R.Status = :status${excludeClause}
          order by R.DecidedAt desc, R.Id desc`,
         bindings
@@ -2675,7 +2675,7 @@ export class RegistrationEngine implements IRegistrationEngine {
     const rawRows: Array<{ Id: string; RequesterKey: string; IssuerType: string; Payload: unknown; PayloadCid: string; SubmittedAt: string; ReceivedAt: string }> = []
     for await (const row of ctx.db.eval(
       `select R.Id, R.RequesterKey, R.IssuerType, R.Payload, R.PayloadCid, R.SubmittedAt, R.ReceivedAt
-         from RegistrationRequest R
+         from Registration.RegistrationRequest R
          where R.AuthorityId = :rowAuthorityId and R.Status = 'p' and ${registrationRequestNotClosedSql('R')}`,
       { rowAuthorityId: authorityId }
     )) {
@@ -2727,7 +2727,7 @@ export class RegistrationEngine implements IRegistrationEngine {
     const ctx = this.ctx
     try {
       const targetRow = await ctx.db
-        .prepare('select Id, AuthorityId, Status from RegistrationRequest where Id = :requestId')
+        .prepare('select Id, AuthorityId, Status from Registration.RegistrationRequest where Id = :requestId')
         .get({ requestId })
       if (!targetRow) return []
       const authorityId = asText(targetRow.AuthorityId, 'RegistrationRequest.AuthorityId')
@@ -2764,7 +2764,7 @@ export class RegistrationEngine implements IRegistrationEngine {
     if (!this.ctx) return undefined
     const ctx = this.ctx
     try {
-      const row = await ctx.db.prepare('select AuthorityId from RegistrationRequest where Id = :requestId').get({ requestId })
+      const row = await ctx.db.prepare('select AuthorityId from Registration.RegistrationRequest where Id = :requestId').get({ requestId })
       if (!row) return undefined
       const authorityId = asText(row.AuthorityId, 'RegistrationRequest.AuthorityId')
       return await readDuplicateClosure(ctx.db, requestId, authorityId)
@@ -2783,9 +2783,9 @@ export class RegistrationEngine implements IRegistrationEngine {
       // Quereus before 5.1 returned zero rows for this `= :x and in (...)` shape over the
       // (AuthorityId, Status) index (T-62-19-QUEREUS-01); fixed in 5.1.0. Guarded by registration-dedup D9.
       for await (const row of ctx.db.eval(
-        `select R.Id, R.DecidedAt from RegistrationRequest R
+        `select R.Id, R.DecidedAt from Registration.RegistrationRequest R
            where R.AuthorityId = :rowAuthorityId and R.Status in ('a', 'r')
-             and not exists (select 1 from RegistrationDecision D where D.RequestId = R.Id and D.AuthorityId = R.AuthorityId)
+             and not exists (select 1 from Registration.RegistrationDecision D where D.RequestId = R.Id and D.AuthorityId = R.AuthorityId)
            order by R.DecidedAt, R.Id`,
         { rowAuthorityId: authorityId }
       )) {
@@ -2851,7 +2851,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       const row = await ctx.db
         .prepare(
           'select Id, AuthorityId, Status, DecidedAt, RejectionReason, RequesterKey, Payload, PayloadCid, ReceivedAt ' +
-          'from RegistrationRequest where Id = :requestId'
+          'from Registration.RegistrationRequest where Id = :requestId'
         )
         .get({ requestId })
       if (!row) {
@@ -2872,7 +2872,7 @@ export class RegistrationEngine implements IRegistrationEngine {
 
       // Already published?
       const existing = await ctx.db
-        .prepare('select Status, ClosesRequestId from RegistrationDecision where RequestId = :requestId and AuthorityId = :rowAuthorityId')
+        .prepare('select Status, ClosesRequestId from Registration.RegistrationDecision where RequestId = :requestId and AuthorityId = :rowAuthorityId')
         .get({ requestId, rowAuthorityId: authorityId })
       if (existing) {
         const publishedStatus = asText(existing.Status, 'RegistrationDecision.Status') as RegistrationDecisionPublication['status']
@@ -2912,7 +2912,7 @@ export class RegistrationEngine implements IRegistrationEngine {
           throw new RegistrationDuplicateError('self-closure', requestId, 'publishRegistrationDecision: closesRequestId must not name the request itself', explicit)
         }
         const xRow = await ctx.db
-          .prepare('select Id, AuthorityId, Status, RequesterKey, Payload, PayloadCid, ReceivedAt from RegistrationRequest where Id = :x')
+          .prepare('select Id, AuthorityId, Status, RequesterKey, Payload, PayloadCid, ReceivedAt from Registration.RegistrationRequest where Id = :x')
           .get({ x: explicit })
         if (!xRow || asText(xRow.AuthorityId, 'RegistrationRequest.AuthorityId') !== authorityId) {
           throw new RegistrationDuplicateError(
@@ -2967,7 +2967,7 @@ export class RegistrationEngine implements IRegistrationEngine {
         closesRequestId: target
       })
       const verifyRow = await ctx.db
-        .prepare('select Status from RegistrationDecision where RequestId = :requestId and AuthorityId = :rowAuthorityId')
+        .prepare('select Status from Registration.RegistrationDecision where RequestId = :requestId and AuthorityId = :rowAuthorityId')
         .get({ requestId, rowAuthorityId: authorityId })
       if (!verifyRow) {
         throw new RegistrationDuplicateError(
@@ -3016,10 +3016,10 @@ export class RegistrationEngine implements IRegistrationEngine {
 
       const targets: string[] = []
       for await (const row of ctx.db.eval(
-        `select D.ClosesRequestId as Target from RegistrationDecision D
+        `select D.ClosesRequestId as Target from Registration.RegistrationDecision D
            where D.AuthorityId = :rowAuthorityId and D.ClosesRequestId is not null
              and not exists (
-               select 1 from RegistrationDecision X
+               select 1 from Registration.RegistrationDecision X
                  where X.RequestId = D.ClosesRequestId and X.AuthorityId = D.AuthorityId and X.Status = 'd'
              )`,
         { rowAuthorityId: publisher.authorityId }
@@ -3030,7 +3030,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       const completed: string[] = []
       const failed: Array<{ requestId: string; reason: 'target-decided' | 'publish-failed'; errorCode?: string }> = []
       for (const target of targets) {
-        const localRow = await ctx.db.prepare('select Status from RegistrationRequest where Id = :target').get({ target })
+        const localRow = await ctx.db.prepare('select Status from Registration.RegistrationRequest where Id = :target').get({ target })
         if (localRow && asText(localRow.Status, 'RegistrationRequest.Status') !== 'p') {
           failed.push({ requestId: target, reason: 'target-decided' })
           continue
@@ -3113,7 +3113,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       let approved = 0
       let rejected = 0
       for await (const row of ctx.db.eval(
-        'select R.Status as s, count(*) as n from RegistrationRequest R where R.AuthorityId = :authorityId group by R.Status',
+        'select R.Status as s, count(*) as n from Registration.RegistrationRequest R where R.AuthorityId = :authorityId group by R.Status',
         { authorityId }
       )) {
         const n = asNumberOr(row.n, 0, 'getRegistrationTransparencyStats.count')
@@ -3135,7 +3135,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       if (pending > 0) {
         const notClosedPendingRow = await ctx.db
           .prepare(
-            `select count(*) as n from RegistrationRequest R
+            `select count(*) as n from Registration.RegistrationRequest R
                where R.AuthorityId = :rowAuthorityId and R.Status = 'p' and ${registrationRequestNotClosedSql('R')}`
           )
           .get({ rowAuthorityId: authorityId })
@@ -3155,7 +3155,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       // must never diverge.
       const deltas: number[] = []
       for await (const row of ctx.db.eval(
-        'select R.ReceivedAt as recv, R.DecidedAt as dec from RegistrationRequest R where R.AuthorityId = :authorityId and R.DecidedAt is not null',
+        'select R.ReceivedAt as recv, R.DecidedAt as dec from Registration.RegistrationRequest R where R.AuthorityId = :authorityId and R.DecidedAt is not null',
         { authorityId }
       )) {
         const delta = Date.parse(row.dec as string) - Date.parse(row.recv as string)
@@ -3283,7 +3283,7 @@ export class RegistrationEngine implements IRegistrationEngine {
       // NOT avoided by leaving the columns untouched or by
       // self-referencing them (`SubmittedAt = SubmittedAt`).
       const row = await ctx.db
-        .prepare('select Id, AuthorityId, Status, SubmittedAt, ReceivedAt from RegistrationRequest where Id = :requestId')
+        .prepare('select Id, AuthorityId, Status, SubmittedAt, ReceivedAt from Registration.RegistrationRequest where Id = :requestId')
         .get({ requestId })
       if (!row) {
         throw new Error(`rejectRegistrationRequest: RegistrationRequest not found for requestId=${requestId}`)
@@ -3426,7 +3426,7 @@ export class RegistrationEngine implements IRegistrationEngine {
         // No other column is set: Payload and Id are guarded by
         // PayloadImmutable/IdImmutable, and this is what lets a later reader
         // see WHAT was refused, not just that something was.
-        `update RegistrationRequest
+        `update Registration.RegistrationRequest
          with context SigningNonce = :signingNonce, Tid = ${tid}
          set Status = 'r', RejectionReason = :rejectionReason, DecidingOfficerUserId = :decidingOfficerUserId,
              DecidedAt = :decidedAt, VerificationCid = :verificationCid,

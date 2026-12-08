@@ -1,4 +1,4 @@
-import { VOTETORRENT_SCHEMA_SQL } from './schema-sql.js';
+import { VOTETORRENT_SCHEMA_SQL, REGISTRATION_SCHEMA_SQL } from './schema-sql.js';
 import type { Database } from '@quereus/quereus';
 import {
 	registerPlugin,
@@ -222,6 +222,9 @@ export async function initDB(db: Database): Promise<void> {
 
 	try {
 		await db.exec(schemaSql);
+		// The Registration intake schema sits beside the core one (registration.qsql). A schema
+		// override replaces the core schema only; the Registration schema always applies.
+		await ensureRegistrationSchema(db);
 	} catch (error) {
 		console.error('Error initializing database:', error);
 		throw error;
@@ -235,6 +238,31 @@ export async function initDB(db: Database): Promise<void> {
 	// initialized ROW remains create()-only (markSchemaInitialized), so a genuinely
 	// uninitialized store still has an EMPTY SchemaInit and open() throws (D-05).
 	await ensureSchemaInitCatalog(db);
+}
+
+/** The name of the Registration intake schema (registration.qsql). Engine SQL qualifies its tables with it. */
+export const REGISTRATION_SCHEMA_NAME = 'Registration';
+
+/**
+ * Declare and apply the Registration intake schema (registration.qsql) on `db`, unless this handle
+ * already declared it.
+ *
+ * Registration is a schema of its own so an external registration system can run intake through the
+ * REST or filesystem bridges, apart from the core app. A local store gets it from `initDB`. On a
+ * network strand Sereus applies only the core schema (as `App`), so the engine calls this once the
+ * strand is open, on every open: `apply schema` diffs against the catalog, which a strand restores
+ * from storage (the Registration tables included), so a re-open emits no DDL and a first open after
+ * an upgrade creates the tables on the strand.
+ *
+ * Guarded by the declaration, not by the tables: re-declaring a schema already declared on the same
+ * handle makes the differ emit spurious ALTERs (the NetworksEngine.open() note on initDB).
+ *
+ * The functions its CHECKs call must be registered first (`registerDbPlugins`): Quereus refuses a
+ * CHECK that calls an unregistered function when the table is created.
+ */
+export async function ensureRegistrationSchema(db: Database): Promise<void> {
+	if (db.declaredSchemaManager.hasDeclaredSchema(REGISTRATION_SCHEMA_NAME)) return;
+	await db.exec(REGISTRATION_SCHEMA_SQL);
 }
 
 /**

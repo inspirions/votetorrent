@@ -175,7 +175,7 @@ describe('src/intake/policy.ts — AuthorityIntakePolicy reader/writer (D-29, D-
       let caught: unknown
       try {
         await fx.elec.ctx.db.exec(
-          `insert into AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt)
+          `insert into Registration.AuthorityIntakePolicy (AuthorityId, Revision, RestBridgeUrl, ReassociationMode, SetAt)
            values (:authorityId, 1, :url, 'manual', :setAt)`,
           { authorityId: fx.authorityId, url: 'https://bridge.example', setAt: new Date().toISOString() }
         )

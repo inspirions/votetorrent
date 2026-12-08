@@ -74,7 +74,7 @@ export type OpenedCode =
 export async function listApprovedRegistrations (db: Database, authorityId: string, opener?: ReassociationOpener): Promise<ApprovedRegistrationsRead> {
   const rawRows: Array<{ requestId: string; payloadCid: string; stored: unknown }> = []
   for await (const row of db.eval(
-    "select Id, Payload, PayloadCid from RegistrationRequest where AuthorityId = :rowAuthorityId and Status = 'a'",
+    "select Id, Payload, PayloadCid from Registration.RegistrationRequest where AuthorityId = :rowAuthorityId and Status = 'a'",
     { rowAuthorityId: authorityId }
   )) {
     rawRows.push({
@@ -146,7 +146,7 @@ export async function listApprovedRegistrations (db: Database, authorityId: stri
  */
 export async function openRegistrationCode (db: Database, opener: ReassociationOpener, requestId: string): Promise<OpenedCode> {
   const keyRow = await db
-    .prepare("select RequesterKey from RegistrationRequest where Id = :requestId and Status = 'a'")
+    .prepare("select RequesterKey from Registration.RegistrationRequest where Id = :requestId and Status = 'a'")
     .get({ requestId })
   if (!keyRow) return { status: 'unverifiable' }
   const requesterKey = asText(keyRow.RequesterKey, 'RegistrationRequest.RequesterKey')
@@ -154,7 +154,7 @@ export async function openRegistrationCode (db: Database, opener: ReassociationO
   // Collect first, open after: never nest an opener/verifier call inside a live eval cursor.
   const rows: Array<{ digest: string; initJson: string }> = []
   for await (const row of db.eval(
-    'select StrandId, Digest, InitJson from RegistrationRequestStaging where RequestId = :requestId',
+    'select StrandId, Digest, InitJson from Registration.RegistrationRequestStaging where RequestId = :requestId',
     { requestId }
   )) {
     rows.push({

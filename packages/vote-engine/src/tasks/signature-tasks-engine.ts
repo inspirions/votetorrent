@@ -294,7 +294,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
             .prepare(
               `select E.RequestId, E.RegistrantId, E.Decision, R.AuthorityId, R.DeviceKey
                  from AssociationSignatureTaskExtension E
-                   join AssociationRequest R on R.Id = E.RequestId
+                   join Registration.AssociationRequest R on R.Id = E.RequestId
                  where E.TaskId = :taskId`
             )
             .get({ taskId: row.Id })
@@ -366,8 +366,8 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
               `select E.RequestId, R.AuthorityId, R.IssuerType, R.BridgeId, R.Payload, R.PayloadCid, R.SubmittedAt,
                       B.Label as BridgeLabel
                  from RegistrantSignatureTaskExtension E
-                   join RegistrationRequest R on R.Id = E.RequestId
-                   left join RegistrationBridgeKey B on B.Id = R.BridgeId
+                   join Registration.RegistrationRequest R on R.Id = E.RequestId
+                   left join Registration.RegistrationBridgeKey B on B.Id = R.BridgeId
                  where E.TaskId = :taskId`
             )
             .get({ taskId: row.Id })
@@ -391,7 +391,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
           const requestOpen = rExtRow
             ? (await this.ctx.db
                 .prepare(
-                  `select 1 as Open from RegistrationRequest R
+                  `select 1 as Open from Registration.RegistrationRequest R
                      where R.Id = :requestId and R.Status = 'p'
                        and ${registrationRequestNotClosedSql('R')}`
                 )
@@ -563,7 +563,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     try {
       for await (const row of ctx.db.eval(
         `select R.Id, R.AuthorityId, R.RequesterKey, R.IssuerType, R.BridgeId, R.PayloadCid, R.SubmittedAt
-           from RegistrationRequest R
+           from Registration.RegistrationRequest R
            where R.Status = 'p'
              and not exists (select 1 from RegistrantSignatureTaskExtension E where E.RequestId = R.Id)
              and exists (
@@ -1717,7 +1717,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
       .prepare(
         `select E.RequestId, R.AuthorityId, R.Payload, R.PayloadCid, R.Status, R.SubmittedAt, R.ReceivedAt
            from RegistrantSignatureTaskExtension E
-             join RegistrationRequest R on R.Id = E.RequestId
+             join Registration.RegistrationRequest R on R.Id = E.RequestId
            where E.TaskId = :taskId`
       )
       .get({ taskId }) as {
@@ -1885,7 +1885,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     const row = await this.ctx!.db
       .prepare(
         `select R.Status from RegistrantSignatureTaskExtension E
-           join RegistrationRequest R on R.Id = E.RequestId
+           join Registration.RegistrationRequest R on R.Id = E.RequestId
            where E.TaskId = :taskId`
       )
       .get({ taskId })
@@ -2128,7 +2128,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
         // those leaves Quereus's unqualified SubmittedAtValid/ReceivedAtValid CHECKs evaluating a
         // Z-stripped reconstruction of the row on this UPDATE (a real, previously-undiscovered defect
         // class this plan surfaced; T-42-06 documents the same stripping for plain reads elsewhere).
-        `update RegistrationRequest
+        `update Registration.RegistrationRequest
          with context SigningNonce = :signingNonce, Tid = ${tid}
          set Status = 'a', VerificationCid = :verificationCid, DecidedAt = :decidedAt, DecidingOfficerUserId = :decidingOfficerUserId,
              SubmittedAt = :submittedAt, ReceivedAt = :receivedAt

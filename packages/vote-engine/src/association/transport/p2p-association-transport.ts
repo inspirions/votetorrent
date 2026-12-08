@@ -226,44 +226,44 @@ interface DecisionRow {
 
 const STAGING_SELECT_SQL =
   'select RequestId, Digest, InitJson, RequesterKey, SignatureJson, StagedAt, Cursor ' +
-  'from AssociationRequestStaging where StrandId = :strandId ' +
+  'from Registration.AssociationRequestStaging where StrandId = :strandId ' +
   'and (:sinceCursor is null or Cursor > :sinceCursor) order by Cursor asc'
 
 const STAGING_INSERT_SQL =
-  'insert into AssociationRequestStaging (StrandId, Cursor, RequestId, Digest, InitJson, RequesterKey, SignatureJson, StagedAt) ' +
+  'insert into Registration.AssociationRequestStaging (StrandId, Cursor, RequestId, Digest, InitJson, RequesterKey, SignatureJson, StagedAt) ' +
   'values (:strandId, :cursor, :requestId, :digest, :initJson, :requesterKey, :signatureJson, :stagedAt)'
 
 const STAGING_IDENTITY_SQL =
-  'select RequestId, Digest, RequesterKey, Cursor from AssociationRequestStaging ' +
+  'select RequestId, Digest, RequesterKey, Cursor from Registration.AssociationRequestStaging ' +
   'where StrandId = :strandId and RequestId = :requestId'
 
 const ATTESTATION_STAGING_SELECT_SQL =
   'select RequestId, Digest, AnswerJson, RequesterKey, SignatureJson, StagedAt, Cursor ' +
-  'from AssociationAttestationStaging where StrandId = :strandId ' +
+  'from Registration.AssociationAttestationStaging where StrandId = :strandId ' +
   'and (:sinceCursor is null or Cursor > :sinceCursor) order by Cursor asc'
 
 const ATTESTATION_STAGING_INSERT_SQL =
-  'insert into AssociationAttestationStaging (StrandId, Cursor, RequestId, Digest, AnswerJson, RequesterKey, SignatureJson, StagedAt) ' +
+  'insert into Registration.AssociationAttestationStaging (StrandId, Cursor, RequestId, Digest, AnswerJson, RequesterKey, SignatureJson, StagedAt) ' +
   'values (:strandId, :cursor, :requestId, :digest, :answerJson, :requesterKey, :signatureJson, :stagedAt)'
 
 const ATTESTATION_STAGING_IDENTITY_SQL =
-  'select RequestId, Digest, RequesterKey, Cursor from AssociationAttestationStaging ' +
+  'select RequestId, Digest, RequesterKey, Cursor from Registration.AssociationAttestationStaging ' +
   'where StrandId = :strandId and RequestId = :requestId'
 
 const DECISION_SELECT_SQL =
   'select RequestId, AuthorityId, Status, ChallengeNonce, Reason, RevokesDeviceKey, MatchMethod, DecidedAt, DeciderKey, DeciderSignature, Cursor ' +
-  'from AssociationDecision where StrandId = :strandId ' +
+  'from Registration.AssociationDecision where StrandId = :strandId ' +
   'and (:sinceCursor is null or Cursor > :sinceCursor) order by Cursor asc'
 
 const DECISION_INSERT_SQL =
-  'insert into AssociationDecision (StrandId, Cursor, RequestId, AuthorityId, Status, ChallengeNonce, Reason, RevokesDeviceKey, MatchMethod, DecidedAt, DeciderKey, DeciderSignature) ' +
+  'insert into Registration.AssociationDecision (StrandId, Cursor, RequestId, AuthorityId, Status, ChallengeNonce, Reason, RevokesDeviceKey, MatchMethod, DecidedAt, DeciderKey, DeciderSignature) ' +
   'with context now = :now ' +
   'values (:strandId, :cursor, :requestId, :authorityId, :status, :challengeNonce, :reason, :revokesDeviceKey, :matchMethod, :decidedAt, :deciderKey, :deciderSignature)'
 
 /** PK is `(StrandId, RequestId, Status)` — NOT `(StrandId, RequestId)` alone, because the channel
  * publishes TWO rows for one request ('c' then 'a'/'r'). */
 const DECISION_IDENTITY_SQL =
-  'select RequestId, Status, Cursor from AssociationDecision where StrandId = :strandId and RequestId = :requestId and Status = :status'
+  'select RequestId, Status, Cursor from Registration.AssociationDecision where StrandId = :strandId and RequestId = :requestId and Status = :status'
 
 /** The table-name-prefixed digest tuple `AssociationDecision.SignatureValid` recomputes
  * (`votetorrent.qsql`) — byte-identical argument order, asserted by this plan's own acceptance

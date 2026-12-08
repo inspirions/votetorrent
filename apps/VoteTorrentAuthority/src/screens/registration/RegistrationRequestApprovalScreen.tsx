@@ -426,7 +426,7 @@ export default function RegistrationRequestApprovalScreen() {
 	const shownStatusRef = useRef<string | undefined>(undefined);
 	shownStatusRef.current = read?.status;
 	useStrandChanges(
-		["App.RegistrationRequest", "App.RegistrationDecision"],
+		["Registration.RegistrationRequest", "Registration.RegistrationDecision"],
 		async () => {
 			if (submittingRef.current || shownStatusRef.current === undefined) return;
 			try {

@@ -76,7 +76,7 @@ export default function RegistrationScreen() {
 	// A decision on this voter's registration re-reads the status card while the screen is shown (not the code
 	// card: re-running it would hide a code the voter chose to reveal).
 	const [registrationTick, setRegistrationTick] = useState(0);
-	useStrandChanges(['App.RegistrationDecision', 'App.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-registration');
+	useStrandChanges(['Registration.RegistrationDecision', 'Registration.RegistrationRequest'], () => setRegistrationTick(n => n + 1), 'voter-registration');
 	// Explicit, voter-initiated reveal (D-23/D-45) — set only by the showAgainLink tap below, and
 	// cleared on blur so a return visit is a fresh, un-revealed state, never a stale one.
 	const [revealed, setRevealed] = useState<RegistrationCodeAvailability | null>(null);

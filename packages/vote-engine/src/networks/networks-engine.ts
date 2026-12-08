@@ -34,6 +34,7 @@ import {
 	markSchemaInitialized,
 	ensureTidSequence,
 	declareViewsInMain,
+	ensureRegistrationSchema,
 	prepareDb,
 } from '../database/initialize.js';
 import { allocateTid } from '../database/tid-allocator.js';
@@ -1125,6 +1126,12 @@ export class NetworksEngine implements INetworksEngine {
 			await ensureTidSequence(db); // idempotent INSERT OR IGNORE — safe to re-run
 		}
 
+		// The Registration intake schema (registration.qsql). Sereus applies only the core schema on a
+		// strand, so the engine applies this one on every open: a no-op when this handle already declared
+		// it (initDB above), an empty diff on a strand that restored its Registration tables from storage,
+		// and the table creation on the first open of a network founded before the split.
+		await ensureRegistrationSchema(db);
+
 		// D-05/D-08: if the store has no schema-init flag, it is uninitialized — THROW.
 		// initDB binds the catalog but does NOT write a SchemaInit flag (that is create()'s
 		// job via markSchemaInitialized). So a truly uninitialized store still throws here.
@@ -1231,6 +1238,9 @@ export class NetworksEngine implements INetworksEngine {
 				await markSchemaInitialized(db);         // D-08: plant the SchemaInit flag
 			}
 		}
+
+		// The Registration intake schema, on every backend (see open()). Idempotent per handle.
+		await ensureRegistrationSchema(db);
 
 		// 999.1 D-02/D-07: no separate seed step — the shared allocator reads
 		// TidHighWater lazily on the first allocateTid(ctx.db, 'networks') call.
