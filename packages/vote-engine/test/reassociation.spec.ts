@@ -646,6 +646,77 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(review!.existingDevices).to.have.lengthOf(0)
     })
 
+    it('identity candidates carry what tells a duplicate registration apart: dates, current devices, newest own device request (run 2026-12-08 finding 12)', async () => {
+      // One person registered twice: two identical names, which is all the officer saw.
+      const same = { firstName: 'Emu', lastName: 'Duplicate', district: 'D77' }
+      const original = await approveRegistration(same)
+      const duplicate = await approveRegistration(same)
+      // The original holds a device.
+      const deviceA = randomTestKeyPair()
+      const challengeA = await associationEngine.issueAttestationChallenge(original.registrantId, deviceA.publicHex, officerSign)
+      await associationEngine.associate(
+        { registrantId: original.registrantId, deviceKey: deviceA.publicHex, nonce: challengeA.nonce, attestation: makeDeviceAttestation() },
+        officerSign
+      )
+      // The duplicate has only a device request of its own, still pending.
+      const dupDevice = randomTestKeyPair()
+      await associationEngine.submitAssociationRequest(
+        {
+          id: crypto.randomUUID(),
+          authorityId: fixture.auth.authority.id,
+          registrantId: duplicate.registrantId,
+          deviceKey: dupDevice.publicHex,
+          submittedAt: toIsoZDatetime(Date.now())
+        },
+        dupDevice.publicHex,
+        makeCallbackSigner(dupDevice)
+      )
+
+      const transport = buildAssociationTransport(fixture)
+      const identityFields: AssociationIdentityField[] = [
+        { name: 'firstName', value: 'Emu' },
+        { name: 'lastName', value: 'Duplicate' },
+        { name: 'district', value: 'D77' }
+      ]
+      const requestId = await submitSentinelRequest(transport, randomTestKeyPair(), { identityFields })
+      const review = await associationEngine.getReassociationReview(requestId, transport, fixture.opener)
+      expect(review).to.not.equal(undefined)
+
+      // vote-core's optional candidate details, read structurally so this file also typechecks
+      // against a vote-core build that predates them.
+      type Described = {
+        registrantId: string
+        displayName?: string
+        registeredAt?: string
+        approvedAt?: string
+        deviceKeys?: string[]
+        latestDeviceRequest?: { status: string; submittedAt: string; decidedAt?: string }
+      }
+      const candidates = review!.candidates as unknown as Described[]
+      const o = candidates.find((c) => c.registrantId === original.registrantId)
+      const d = candidates.find((c) => c.registrantId === duplicate.registrantId)
+      expect(o, 'the original is a candidate').to.not.equal(undefined)
+      expect(d, 'the duplicate is a candidate').to.not.equal(undefined)
+      expect(o!.displayName).to.equal(d!.displayName)
+
+      expect(o!.deviceKeys).to.deep.equal([deviceA.publicHex])
+      expect(d!.deviceKeys).to.deep.equal([])
+      expect(o!.latestDeviceRequest, 'a device associated directly leaves no request row').to.equal(undefined)
+      expect(d!.latestDeviceRequest?.status).to.equal('p')
+      expect(d!.latestDeviceRequest?.submittedAt).to.match(/Z$/)
+      for (const c of [o!, d!]) {
+        expect(c.registeredAt).to.match(/Z$/)
+        expect(Number.isFinite(Date.parse(c.registeredAt!))).to.equal(true)
+        expect(c.approvedAt).to.match(/Z$/)
+      }
+
+      // A queue listing stays light: it reads no per-candidate details.
+      const listed = await associationEngine.listPendingReassociations(fixture.auth.authority.id, transport, fixture.opener)
+      const queued = listed.find((r) => r.requestId === requestId)
+      expect(queued).to.not.equal(undefined)
+      expect((queued!.candidates as unknown as Described[]).every((c) => c.deviceKeys === undefined)).to.equal(true)
+    })
+
     it('a wrong code under the automatic policy gives outcome unmatched and route manual; approving it anyway still works via explicit officer choice', async () => {
       const { registrantId } = await approveRegistration()
       const transport = buildAssociationTransport(fixture)

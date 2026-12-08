@@ -202,7 +202,9 @@ async function buildReview (
   opener: ReassociationOpener,
   approved: ApprovedRegistrationsRead,
   codeCache: Map<string, OpenedCode>,
-  options?: { readonly registrantId?: string }
+  options?: { readonly registrantId?: string },
+  /** Only the single-request review describes its candidates (describeCandidates); a queue listing does not. */
+  describe = false
 ): Promise<ReassociationReview> {
   const raw = await rawEvidenceFor(row.id, intake)
 
@@ -221,6 +223,7 @@ async function buildReview (
   } else if (raw.kind === 'identity') {
     evidence = { kind: 'identity', fields: raw.fields }
     candidates = rankIdentityCandidates(raw.fields, approved)
+    if (describe) candidates = await describeCandidates(host, authorityId, candidates, approved)
     resolvedRegistrantId = options?.registrantId
   } else {
     evidence = { kind: 'none' }
@@ -303,6 +306,61 @@ async function fallbackReview (
 // the review type's own field instead.
 type ReassociationCandidateList = ReassociationReview['candidates']
 
+/** What describeCandidates adds to a candidate (vote-core `ReassociationCandidate`'s optional fields). */
+interface CandidateDetails {
+  registeredAt?: string
+  approvedAt?: string
+  deviceKeys?: string[]
+  latestDeviceRequest?: { status: AssociationRequestStatus; submittedAt: string; decidedAt?: string }
+}
+
+/**
+ * Run 2026-12-08 (finding 12): the device-change review listed two identical "Emu Voter" candidates
+ * (one person registered twice; the duplicate's device request was refused by the one-device rule)
+ * with nothing to tell them apart. Each candidate now also carries its approved registration's
+ * dates, its CURRENT device keys, and its newest own device request (never a sentinel row), so the
+ * officer can see which registration holds the device. Ranking is unchanged. Display data only: a
+ * failed read leaves that detail out and never fails the review. Reads are per candidate (at most
+ * REASSOCIATION_MAX_CANDIDATES): the Association point read and one AuthorityId-led request read.
+ */
+async function describeCandidates (
+  host: ReassociationHost,
+  authorityId: string,
+  ranked: ReassociationCandidateList,
+  approved: ApprovedRegistrationsRead
+): Promise<ReassociationCandidateList> {
+  const out: ReassociationCandidateList[number][] = []
+  for (const candidate of ranked) {
+    const details: CandidateDetails = {}
+    const reg = approved.registrations.find((r) => r.registrantId === candidate.registrantId)
+    if (reg?.submittedAt !== undefined) details.registeredAt = reZulu(reg.submittedAt)
+    if (reg?.decidedAt !== undefined) details.approvedAt = reZulu(reg.decidedAt)
+    try {
+      details.deviceKeys = (await host.getAssociations(candidate.registrantId)).map((a) => a.deviceKey).sort()
+    } catch {
+      // unknown devices: shown as nothing, never as "no device"
+    }
+    try {
+      const latest = await host.ctx.db
+        .prepare(
+          'select Status, SubmittedAt, DecidedAt from AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :candidateRegistrantId order by SubmittedAt desc'
+        )
+        .get({ rowAuthorityId: authorityId, candidateRegistrantId: candidate.registrantId })
+      if (latest) {
+        details.latestDeviceRequest = {
+          status: asText(latest.Status, 'AssociationRequest.Status') as AssociationRequestStatus,
+          submittedAt: reZulu(asText(latest.SubmittedAt, 'AssociationRequest.SubmittedAt')),
+          ...(latest.DecidedAt == null ? {} : { decidedAt: reZulu(asText(latest.DecidedAt, 'AssociationRequest.DecidedAt')) })
+        }
+      }
+    } catch {
+      // as above
+    }
+    out.push({ ...candidate, ...details })
+  }
+  return out
+}
+
 /** Every `'p'` sentinel-registrant row of `authorityId`, newest `submittedAt` first. */
 export async function listPendingReassociations (
   host: ReassociationHost,
@@ -354,7 +412,7 @@ export async function getReassociationReview (
   const approved = await listApprovedRegistrations(host.ctx.db, row.authorityId, opener)
   const codeCache = new Map<string, OpenedCode>()
   try {
-    return await buildReview(host, row.authorityId, row, intake, opener, approved, codeCache, options)
+    return await buildReview(host, row.authorityId, row, intake, opener, approved, codeCache, options, true)
   } catch {
     return await fallbackReview(host, row.authorityId, row)
   }

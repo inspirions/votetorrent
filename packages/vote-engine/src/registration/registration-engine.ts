@@ -9,6 +9,7 @@ import { resolveSignedSubmittedAt } from '../signing/signed-submitted-at.js'
 import { toIsoZDatetime, toDeferredCheckDatetime, reZuluDatetime, restoreCanonicalDatetime, resolveSign as resolveSignHelper, requireCtx as requireCtxHelper, rethrow as rethrowHelper } from '../signing/ceremony-helpers.js'
 import { RegistrationRegisterBuilder } from './builders/registration-register-builder.js'
 import { validateFieldPolicy } from './field-policy.js'
+import { isRegistrationUpdate, readRegistrationUpdateTarget } from './registration-update.js'
 import {
   buildRegistrantListCountSql,
   buildRegistrantListPageSql,
@@ -1474,6 +1475,180 @@ export class RegistrationEngine implements IRegistrationEngine {
     return { digests, execute }
   }
 
+  /**
+   * "Update registration": prepareRegister's twin for a registrant that already exists (an update request,
+   * `RegisterInit.update`, see `./registration-update.ts`). The registrant keeps its id, authority, status
+   * and expiration; only its detail commitments change. Every check, the sealing (once), the new tier Cids
+   * and the row tids are fixed here, exactly as prepareRegister does, so the batched approval signs the
+   * same digests: the Registrant row-level signature, then RegistrantPublic (only when the public tier
+   * changed to a row that does not exist yet), RegistrantPrivate and RegistrantSelective as present.
+   *
+   * `execute` runs one transaction: the Registrant row is UPDATEd under 'vrg' to the new Cids (the same
+   * dual signing as changeStatus), then the new tier rows are INSERTed (they are insert-only and keyed by
+   * (RegistrantId, Cid), so the old rows stay as history and every read follows Registrant's current Cid,
+   * the D-06 currency join). Association rows are never touched, and no Registrant row is ever inserted.
+   *
+   * The authorization rule (device proof, compare-and-swap) is the caller's: SignatureTasksEngine runs
+   * `checkRegistrationUpdate` before any officer signature is spent. This method re-reads the row and
+   * refuses only what would make the write itself wrong (a missing or mismatched target).
+   */
+  async prepareUpdateRegistrant (init: RegisterInit): Promise<PreparedRegistration> {
+    this.requireCtx('updateRegistrant')
+    const ctx = this.ctx!
+    const registrantId = init.registrant.id
+    if (!isRegistrationUpdate(init) || init.update.registrantId !== registrantId) {
+      throw new Error('RegistrationEngine.prepareUpdateRegistrant: the payload is not an update of registrant.id')
+    }
+    const target = await readRegistrationUpdateTarget(ctx.db, registrantId)
+    if (target === undefined) {
+      throw new Error('RegistrationEngine.prepareUpdateRegistrant: Registrant not found')
+    }
+    if (target.authorityId !== init.registrant.authorityId) {
+      throw new Error('RegistrationEngine.prepareUpdateRegistrant: the payload names another authority than the registrant row')
+    }
+    if (init.electionId) {
+      // Same field-policy gate as prepareRegister (WR-03 authority ownership, then D-09 enforcement).
+      const electionAuthorityId = await this.resolveElectionAuthorityId(init.electionId, 'updateRegistrant')
+      if (electionAuthorityId !== target.authorityId) {
+        throw new Error(
+          `RegistrationEngine.prepareUpdateRegistrant: electionId ${init.electionId} belongs to authority ${electionAuthorityId}, not the registrant's authority ${target.authorityId}`
+        )
+      }
+      await validateFieldPolicy(ctx, init.electionId, init)
+    }
+
+    // The registrant's own expiration carries over to the new tier rows: an update changes details, it is
+    // not a renewal (changeExpiration is).
+    const expiration = target.expiration
+    const authorityId = target.authorityId
+
+    let selectiveLeaves: SelectiveLeaf[] | undefined
+    let selectiveCid: string | undefined
+    if (init.selective && init.selective.details.length > 0) {
+      selectiveLeaves = await this.buildSelectiveLeaves(init.selective.details)
+      selectiveCid = await this.computeRegistrantSelectiveCid(JSON.stringify(selectiveLeaves))
+    }
+    // Sealed once each, before BEGIN and outside any try (prepareRegister's IntakeError reasoning).
+    const storedPrivateDetails = await sealRegistrantPrivateDetails(ctx.db, {
+      authorityId,
+      registrantId,
+      details: init.private.details
+    })
+    let storedSelectiveDetails: string | undefined
+    if (selectiveLeaves && selectiveCid) {
+      storedSelectiveDetails = await sealRegistrantSelectiveDetails(ctx.db, {
+        authorityId,
+        registrantId,
+        cid: selectiveCid,
+        leaves: selectiveLeaves
+      })
+    }
+
+    const publicCid = init.public ? await this.computeRegistrantPublicCid(registrantId, init.public) : undefined
+    // The public tier is deterministic (no salt), so unchanged details give the same Cid, and an earlier
+    // version's row may already hold it: its primary key is (RegistrantId, Cid). Only a missing row is
+    // inserted; the Registrant row points at whichever row carries the Cid.
+    let insertPublic = false
+    if (init.public && publicCid !== undefined) {
+      const existingPublic = await ctx.db
+        .prepare('select 1 as x from RegistrantPublic where RegistrantId = :registrantId and Cid = :cid')
+        .get({ registrantId, cid: publicCid })
+      insertPublic = !existingPublic
+    }
+    const privateCid = await this.computeRegistrantPrivateCid(registrantId, { expiration, storedDetails: storedPrivateDetails })
+    const hasSelective = Boolean(selectiveLeaves && selectiveCid && storedSelectiveDetails !== undefined)
+
+    const rowCount = 2 + (insertPublic ? 1 : 0) + (hasSelective ? 1 : 0)
+    let next = await allocateTid(ctx.db, 'registration', rowCount)
+    const tids = {
+      registrant: next++,
+      public: insertPublic ? next++ : undefined,
+      private: next++,
+      selective: hasSelective ? next++ : undefined,
+    }
+
+    const status = target.status as RegistrantStatus
+    const digests: Uint8Array[] = []
+    const digestOf = async (sql: string, params: Record<string, SqlValue>): Promise<void> => {
+      const row = await ctx.db.prepare(sql).get(params)
+      if (row && row.d != null) digests.push(digestToBytes(row.d))
+    }
+    await digestOf('select Digest(:id, :authorityId, :privateCid, :publicCid, :selectiveCid, :status, :expiration) as d', {
+      id: registrantId,
+      authorityId,
+      privateCid,
+      publicCid: publicCid ?? null,
+      selectiveCid: selectiveCid ?? null,
+      status,
+      expiration
+    })
+    if (insertPublic) {
+      await digestOf('select Digest(:tid, :cid, :registrantId, :lastName, :firstName, :district, :extraFields) as d', {
+        tid: tids.public!,
+        cid: publicCid!,
+        registrantId,
+        lastName: init.public!.lastName ?? null,
+        firstName: init.public!.firstName ?? null,
+        district: init.public!.district ?? null,
+        extraFields: init.public!.extraFields ? JSON.stringify(init.public!.extraFields) : null
+      })
+    }
+    await digestOf('select Digest(:tid, :cid, :registrantId, :expirationDeferred, :privateDetails) as d', {
+      tid: tids.private,
+      cid: privateCid,
+      registrantId,
+      expirationDeferred: toDeferredCheckDatetime(expiration),
+      privateDetails: storedPrivateDetails
+    })
+    if (hasSelective) {
+      await digestOf('select Digest(:tid, :cid, :registrantId, :expirationDeferred, :selectiveDetails) as d', {
+        tid: tids.selective!,
+        cid: selectiveCid!,
+        registrantId,
+        expirationDeferred: toDeferredCheckDatetime(expiration),
+        selectiveDetails: storedSelectiveDetails!
+      })
+    }
+
+    const execute = async (signatureOrCallback: SignatureOrCallback, options?: { headerNonce?: string }): Promise<void> => {
+      try {
+        await ctx.db.exec('BEGIN')
+        try {
+          const ceremony = { ownsTransaction: false, headerNonce: options?.headerNonce }
+          // The parent row first, now pointing at the new Cids; then the new tier rows (RegistrantCidMatch
+          // finds the updated parent).
+          await this.updateRegistrantDetailsRow(
+            { registrantId, authorityId, privateCid, publicCid: publicCid ?? null, selectiveCid: selectiveCid ?? null, status, expiration },
+            signatureOrCallback,
+            { ...ceremony, tid: tids.registrant }
+          )
+          if (insertPublic) {
+            await this.createRegistrantPublic({ registrantId, ...init.public! }, signatureOrCallback, { ...ceremony, tid: tids.public })
+          }
+          await this.insertRegistrantPrivateRow(registrantId, authorityId, expiration, storedPrivateDetails, signatureOrCallback, { ...ceremony, tid: tids.private })
+          if (selectiveLeaves && selectiveCid && storedSelectiveDetails !== undefined) {
+            await this.insertRegistrantSelectiveRow(
+              registrantId,
+              expiration,
+              selectiveLeaves,
+              storedSelectiveDetails,
+              selectiveCid,
+              signatureOrCallback,
+              { ...ceremony, tid: tids.selective }
+            )
+          }
+          await ctx.db.exec('COMMIT')
+        } catch (innerErr) {
+          await ctx.db.exec('ROLLBACK')
+          throw innerErr
+        }
+      } catch (err) {
+        this.rethrow(err, 'updateRegistrant')
+      }
+    }
+    return { digests, execute }
+  }
+
   // ---------- ElectionRegistrant roster (authority-only, D-17) ----------
 
   /**
@@ -2043,6 +2218,74 @@ export class RegistrationEngine implements IRegistrationEngine {
     )
   }
 
+  /**
+   * The Registrant row UPDATE an approved registration update makes: the three detail Cids change, every
+   * other column is rebound to its current value (Status, Expiration: an unbound datetime would be
+   * re-checked Z-stripped, the trap updateRegistrantRow documents). Same dual signing as updateRegistrantRow
+   * (row-level SignatureValid proof, then the 'vrg' MutationValid ceremony over it), with the tid reserved by
+   * prepareUpdateRegistrant and the caller's transaction and header nonce.
+   */
+  private async updateRegistrantDetailsRow (
+    row: {
+      registrantId: string
+      authorityId: string
+      privateCid: string
+      publicCid: string | null
+      selectiveCid: string | null
+      status: RegistrantStatus
+      expiration: string
+    },
+    signatureOrCallback: SignatureOrCallback,
+    options: { ownsTransaction?: boolean; headerNonce?: string; tid: number }
+  ): Promise<void> {
+    const ctx = this.ctx!
+    const { registrantId, authorityId, privateCid, publicCid, selectiveCid, status, expiration } = row
+    const tid = options.tid
+
+    const rowDigestRow = await ctx.db
+      .prepare('select Digest(:id, :authorityId, :privateCid, :publicCid, :selectiveCid, :status, :expiration) as d')
+      .get({ id: registrantId, authorityId, privateCid, publicCid, selectiveCid, status, expiration })
+    if (!rowDigestRow || rowDigestRow.d == null) {
+      throw new Error('updateRegistrant: Digest() returned null for row-level signature — crypto plugin not registered?')
+    }
+    const rowSignature = await this.resolveSign(signatureOrCallback)(digestToBytes(rowDigestRow.d))
+
+    const digestExpr = 'select Digest(:tid, :id, :authorityId, :privateCid, :publicCid, :selectiveCid, :status, :expirationDeferred, :rowSignorKey, :rowSignature) as d'
+    const digestParams = {
+      tid,
+      id: registrantId,
+      authorityId,
+      privateCid,
+      publicCid,
+      selectiveCid,
+      status,
+      expirationDeferred: toDeferredCheckDatetime(expiration),
+      rowSignorKey: rowSignature.signerKey,
+      rowSignature: rowSignature.signature
+    }
+    const nonce = await seedSignedMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback), ceremonyOptions(options))
+
+    await ctx.db.exec(
+      `update Registrant
+       with context SigningNonce = :signingNonce, Tid = ${tid}, now = :now
+       set PrivateCid = :privateCid, PublicCid = :publicCid, SelectiveCid = :selectiveCid,
+           Status = :status, Expiration = :expiration, SignorKey = :signorKey, Signature = :signature
+       where Id = :id`,
+      {
+        id: registrantId,
+        privateCid,
+        publicCid,
+        selectiveCid,
+        status,
+        expiration,
+        signorKey: rowSignature.signerKey,
+        signature: rowSignature.signature,
+        signingNonce: nonce,
+        now: nowCanonicalDatetime()
+      }
+    )
+  }
+
   // ---------- Registration Request protocol + approval inbox (Phase 48) ----------
   // Throwing stub bodies only — 48-05 declares the contract; 48-07 (intake +
   // bridge registry), 48-08 (read surface + stats), and 48-12 (rejection)
@@ -2327,6 +2570,8 @@ export class RegistrationEngine implements IRegistrationEngine {
       // access other than 'opened'/'unsealed') — never a throw, the inbox row must still render.
       lastName: read.payload?.public?.lastName,
       firstName: read.payload?.public?.firstName,
+      // Set only for an update request (an update is labelled so in the inbox); absent otherwise.
+      ...(isRegistrationUpdate(read.payload) ? { isUpdate: true } : {}),
       // Placeholder — overwritten below once the prior-rejection counts
       // are known. A caller must never observe this placeholder value;
       // the field is required-not-optional precisely so `undefined`
