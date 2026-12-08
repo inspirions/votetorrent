@@ -53,7 +53,7 @@
  */
 
 import type { AttestationChallenge, DeviceAttestation, Signature } from '@votetorrent/vote-core'
-import { createRealAttestationProducer } from '@votetorrent/attestation-native'
+import { awaitForegroundForPrompt, createRealAttestationProducer } from '@votetorrent/attestation-native'
 import type { SignDeviceKeyDigestOptions } from '@votetorrent/attestation-native'
 import type { AttestationProducer, VoteSigningProducer } from '@votetorrent/workflows/platform'
 import { USE_STUB_PLAY_INTEGRITY, USE_REAL_ATTESTATION_PRODUCER } from './proof-flags.generated'
@@ -205,12 +205,21 @@ export function resolveRealProducerForced(): boolean {
  * device flow reaches `produce` straight from a typed code with the keyboard still up.
  * `provisionDeviceKey` and `getCurrentDeviceKey` raise no prompt and pass through untouched (including any extra fields
  * the real producer returns).
+ *
+ * `produce` also waits for the app to be on screen (`awaitForegroundForPrompt`). It answers the
+ * officer's challenge, which usually arrives while a voter who pressed Confirm is away: the answer's
+ * signature right after it needs the voter's fingerprint anyway, so the "open the app to confirm"
+ * notification goes up as soon as the challenge arrives, and the attestation (Play Integrity and the
+ * key attestation on Android, App Attest on iOS) runs with the app on screen. Only the foreground wait
+ * is taken here, never `runPromptStep`: the real producer already runs its prompting native calls (the
+ * signature, iOS's proof of possession) through `runPromptStep`, and that prompt lock must not nest.
  */
 export function withKeyboardDismissedBeforePrompts(producer: AttestationProducer): AttestationProducer {
 	const wrapped: AttestationProducer = {
 		provisionDeviceKey: () => producer.provisionDeviceKey(),
 		getCurrentDeviceKey: () => producer.getCurrentDeviceKey(),
 		produce: async (challenge: AttestationChallenge) => {
+			await awaitForegroundForPrompt()
 			await dismissKeyboardForSystemPrompt()
 			return producer.produce(challenge)
 		},
