@@ -11,6 +11,7 @@ import type { StagingOpener, StagingDecisionSigner } from "@votetorrent/vote-eng
 import { rnDbFactory } from "../engines/rn-db-factory";
 import { getOrCreateDeviceUser } from "../engines/device-user";
 import { createDeviceSigner, type SignCallback } from "../engines/device-signer";
+import type { SigningAction } from "../engines/signing-action";
 import {
 	repairDeviceIdentityForkIfNeeded,
 	rollbackDeviceIdentityRepair,
@@ -356,7 +357,11 @@ async function runForkedIdentityRepair(
 	}
 }
 
-export function AppProvider({ children }: PropsWithChildren) {
+/**
+ * `bootNotice` is drawn first on the boot screens below (above the spinner, above the boot error), which
+ * render before the navigator exists. App.tsx passes the offline banner (run 2026-12-08).
+ */
+export function AppProvider({ children, bootNotice }: PropsWithChildren<{ bootNotice?: React.ReactNode }>) {
 	const { t } = useTranslation();
 	const [isInitialized, setIsInitialized] = useState(false);
 	const [hasNetwork, setHasNetworkState] = useState(false);
@@ -429,6 +434,12 @@ export function AppProvider({ children }: PropsWithChildren) {
 		const user = await getOrCreateDeviceUser("Device User");
 		return createDeviceSigner(user.name);
 	}, []);
+	// The same signer bound to one Peer Sync's signing action (engines/signing-action.ts), so every
+	// signature of one sync shares one biometric authorization where the platform allows it.
+	const resolveActionDeviceSigner = useCallback(async (action: SigningAction): Promise<SignCallback> => {
+		const user = await getOrCreateDeviceUser("Device User");
+		return createDeviceSigner(user.name, action);
+	}, []);
 
 	// 62-21 (D-28): the 'peer' sync binding is attached in EVERY build — unlike the REST/filesystem
 	// dev/device-proof harnesses below, there is no `__DEV__` gate and no configuration. P2P is the
@@ -442,11 +453,12 @@ export function AppProvider({ children }: PropsWithChildren) {
 				getEngine,
 				createTransports: (d) => engineFactoryRef.current!.createPeerStagingTransports(d),
 				createSigner: resolveDeviceSigner,
+				createActionSigner: resolveActionDeviceSigner,
 			});
 		} catch {
 			/* boot must not fail */
 		}
-	}, [getEngine, resolveDeviceSigner]);
+	}, [getEngine, resolveDeviceSigner, resolveActionDeviceSigner]);
 
 	// 62-25 (D-28/D-29): the registration REST binding is attached in EVERY build, like the 'peer'
 	// binding above it — no `__DEV__` gate, no configuration at this call site. It is inert until
@@ -847,6 +859,7 @@ export function AppProvider({ children }: PropsWithChildren) {
 		const showSyncing = syncState === "syncing" || firstSyncBudgetElapsed;
 		return (
 			<View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+				{bootNotice}
 				<ActivityIndicator size="large" />
 				{showSyncing && (
 					<Text style={{ marginTop: 16, textAlign: "center" }}>{t("syncSyncing")}</Text>
@@ -876,6 +889,7 @@ export function AppProvider({ children }: PropsWithChildren) {
 	if (initError && !hasNetwork) {
 		return (
 			<View testID="boot-error-view" style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+				{bootNotice}
 				{initError.kind === "peer-unavailable" ? (
 					<>
 						<Text style={{ marginBottom: 8, textAlign: "center", fontWeight: "bold" }}>

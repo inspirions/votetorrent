@@ -45,6 +45,10 @@ const resources = {
 			syncExplainSyncing: 'This phone is catching up with the other members of the network.',
 			syncExplainOffline: "This phone can't reach any other member of the network right now. Changes made here are kept and shared once it reconnects.",
 			syncExplainNotConfigured: "This app wasn't given the address of the network's server, so it can't connect. Reinstall the app from the link your administrator sent.",
+			// OfflineBanner (run 2026-12-08): no connection at all, then online but no other phone answers.
+			offlineBannerOffline: "This phone is offline. Check Wi-Fi or mobile data. Saves will wait until it's back.",
+			offlineBannerNoPeers:
+				"Can't reach the other phones. This phone is online, but none of the network's other phones answer. Check that they are open and online.",
 			decisionsNotShared:
 				'{{count}} decision(s) saved on this phone have not reached the network yet. Keep the app open and connected.',
 			invalidBootstrapAddress: 'Invalid bootstrap address',
@@ -190,8 +194,13 @@ const resources = {
 			errTimelineUnreadable: 'One of the timeline dates could not be read. Please enter it again.',
 			errThresholdExceedsKeyholders:
 				'The signing threshold cannot be more than the number of key holders.',
-			errCouldNotSaveElection:
-				'Could not save the election. Please review the dates and try again.',
+			// Unknown cause: never "review the dates" (runs 2026-12-07 and 12-08 showed it for network failures).
+			errCouldNotSaveElection: "Couldn't save the election. Try again.",
+			// The schema refused a date (DateValid, RevisionDeadlineValid, ...).
+			errElectionDatesRefused: 'Could not save the election. Please review the dates and try again.',
+			// The cohort did not answer: a keyholder phone asleep or offline (super-majority shortfall, timeouts).
+			errElectionNetworkUnreachable:
+				"Couldn't reach enough member phones to save the election. Check that the keyholder phones are open and online, then try again.",
 			// A-9: SignerKeyValid / OfficerValid — the signing key is not an officer key on this network.
 			errElectionSignerNotOfficer:
 				'This device does not hold an officer seat on this network, so it cannot save elections here.',
@@ -1447,6 +1456,21 @@ const resources = {
 			registrationRequestRejectChecklistRequired: 'Complete the verification checklist before rejecting.',
 			registrationRequestRejectFailed: 'Could not record the rejection. Try again.',
 			registrationRequestUnverifiable: "This request's signature can't be verified, so it can't be approved or rejected here. No signature of yours was used.",
+			// "Update registration": a registered voter's phone asks to change the details of the same registrant.
+			registrationRequestUpdatePrefix: 'Update:',
+			registrationRequestUpdateBody:
+				'This voter is changing the details of an existing registration. Approving replaces the details below; the registration and its phone stay the same.',
+			registrationRequestUpdateNoChanges: 'No details change in this update.',
+			registrationRequestUpdateNoValue: '(none)',
+			registrationRequestUpdateRemovedValue: '(removed)',
+			registrationRequestUpdateCurrentUnavailable: "The registration this update changes can't be read on this phone, so it can't be compared or approved here.",
+			registrationRequestUpdateCurrentUnread: "Some current details are sealed to other officers, so only the public fields are compared.",
+			registrationRequestUpdateRefusedTarget: "This update names a registration this authority doesn't hold, so it can't be approved. No signature of yours was used.",
+			registrationRequestUpdateRefusedNotActive: "The registration this update changes is suspended, revoked or expired, so it can't be approved. No signature of yours was used.",
+			registrationRequestUpdateRefusedDevice: "The phone that sent this update isn't the one registered to vote for this person, so it can't be approved. No signature of yours was used.",
+			registrationRequestUpdateRefusedProof: "This update isn't signed by the registered phone's voting key, so it can't be approved. No signature of yours was used.",
+			registrationRequestUpdateRefusedStale:
+				"These details changed after the voter made this update, so it can't be approved. Reject it; the voter can send a new one.",
 			// Closing a stale request: above a vrg threshold of 1, after the session has been open 7 days.
 			registrationRequestStaleCloseNote:
 				'No decision after {{days}} days. Any officer can now close this request as rejected, and the requester will be told.',
@@ -1578,6 +1602,13 @@ const resources = {
 			associationApprovalNoEvidenceBanner:
 				'This voter sent neither a registration code nor identity details. You can only reject this request.',
 			associationApprovalCandidatesHeading: 'Possible registrants',
+			// What tells two same-named registrants apart (one person registered twice).
+			associationApprovalCandidateRegistered: 'Registered {{registered}}',
+			associationApprovalCandidateRegisteredApproved: 'Registered {{registered}}, approved {{approved}}',
+			associationApprovalCandidateHasDevice: 'Has a device: {{devices}}',
+			associationApprovalCandidateNoDevice: 'No device yet',
+			associationApprovalCandidateRequestRejected: 'Device request rejected {{date}}',
+			associationApprovalCandidateRequestPending: 'Device request waiting since {{date}}',
 			associationApprovalEnteredFieldsHeading: 'Entered by the voter',
 			associationApprovalRegistrantRecordHeading: "Registrant's record",
 			associationApprovalCoSignRequired:
@@ -1674,7 +1705,8 @@ const resources = {
 			resultsPublish: 'Publish results',
 			resultsPublishing: 'Publishing…',
 			resultsPublishConfirmTitle: 'Publish these results?',
-			resultsPublishConfirmBody: 'You are publishing the count of {{blocks}} vote blocks ({{votes}} valid votes) on this device. It cannot be changed afterwards. If you expect more blocks, wait and tap Refresh first.',
+			resultsPublishConfirmBody: 'You are publishing the count of {{blocks}} vote blocks ({{votes}} valid votes) on this device. Publish first checks the other phones for late votes and publishes only if the count stays the same. It cannot be changed afterwards.',
+			resultsPublishConfirmBodyZero: 'No votes were counted. You are publishing a result of zero votes for this election. Publish first checks the other phones for late votes and publishes only if the count stays at zero. It cannot be changed afterwards.',
 			resultsPublishCancel: 'Cancel',
 			resultsPublishConfirm: 'Publish',
 			resultsPublishNoKey: 'This device has no signing key, so it cannot publish. Set one up in Settings.',
@@ -1684,6 +1716,24 @@ const resources = {
 			resultsPublishNotOfficer: 'Only a current officer of this authority can publish the count. Nothing was written.',
 			resultsPublishKeysNotReleased: 'The key shares are not all released on this device yet, so nothing was published.',
 			resultsPublishFailed: 'The results could not be published. Try again.',
+			// Publish opens for every result (zero votes included) once Validation starts, after a late-vote check.
+			resultsNoVotesCast: 'No votes were cast in this election.',
+			resultsPublishNoTimeline:
+				"This device doesn't have the election's timeline, so it can't tell when results can be published. Go back to the election and open Results again.",
+			resultsPublishFrom: 'Results can be published from {{date}}.',
+			resultsPublishChecking: 'Checking for late votes…',
+			resultsPublishCountChanged: 'New votes arrived. Check the new count and press Publish again.',
+			resultsPublishUnreachable: "The member phones couldn't be reached to check for late votes, so nothing was published. Try again.",
+			resultsPublishRecountFailed: "The votes couldn't be counted again, so nothing was published. Try again.",
+			resultsPublishTryAgain: 'Try again',
+			// Reminder: publishing stays manual; the officer is reminded once Publish is possible.
+			resultsReadyToPublish: 'Results are ready to publish',
+			resultsZeroReadyToPublish: 'No votes were counted. Publishing checks the other phones for late votes first, then publishes a result of zero votes.',
+			resultsReadyToPublishHint: 'Check the count below, then press Publish. Nothing is published until you do.',
+			resultsReadyNoticeChannel: 'Updates',
+			resultsReadyNoticeTitle: 'Results ready to publish: {{election}}',
+			resultsReadyNoticeTitleNoName: 'Results ready to publish',
+			resultsReadyNoticeText: 'Open the app to check the count and press Publish.',
 			keyholderReleaseError: 'Could not release your share. Try again.',
 			keyholderReleaseInProgress: 'Releasing your share…',
 			// officerIntakeKey* group — gap-fill, not in 62-UI-SPEC (D-04 recipient key). Consumer: 62-21.
@@ -1794,6 +1844,9 @@ const resources = {
 			syncExplainSyncing: 'Este teléfono se está poniendo al día con los demás miembros de la red.',
 			syncExplainOffline: 'Este teléfono no puede llegar a ningún otro miembro de la red ahora. Los cambios hechos aquí se guardan y se comparten al reconectarse.',
 			syncExplainNotConfigured: 'Esta app no recibió la dirección del servidor de la red, así que no puede conectarse. Reinstala la app desde el enlace que te envió tu administrador.',
+			offlineBannerOffline: 'Este teléfono no tiene conexión. Revisa el Wi-Fi o los datos móviles. Lo que guardes esperará hasta que vuelva la conexión.',
+			offlineBannerNoPeers:
+				'No se puede llegar a los otros teléfonos. Este teléfono tiene conexión, pero ningún otro teléfono de la red responde. Comprueba que estén abiertos y en línea.',
 			decisionsNotShared:
 				'{{count}} decisión(es) guardada(s) en este teléfono aún no llegan a la red. Mantén la aplicación abierta y conectada.',
 			invalidBootstrapAddress: 'Dirección de bootstrap no válida',
@@ -1936,8 +1989,10 @@ const resources = {
 			errTimelineUnreadable: 'No se pudo leer una de las fechas del cronograma. Vuelva a ingresarla.',
 			errThresholdExceedsKeyholders:
 				'El umbral de firmas no puede ser mayor que el número de custodios.',
-			errCouldNotSaveElection:
-				'No se pudo guardar la elección. Revise las fechas e intente de nuevo.',
+			errCouldNotSaveElection: 'No se pudo guardar la elección. Intente de nuevo.',
+			errElectionDatesRefused: 'No se pudo guardar la elección. Revise las fechas e intente de nuevo.',
+			errElectionNetworkUnreachable:
+				'No se pudo contactar con suficientes teléfonos miembros para guardar la elección. Compruebe que los teléfonos de los custodios estén abiertos y en línea, e intente de nuevo.',
 			errElectionSignerNotOfficer:
 				'Este dispositivo no tiene un puesto de funcionario en esta red, por lo que no puede guardar elecciones aquí.',
 			// PR-1: the founding field AddNetworkScreen renders; officer = funcionario (62-140 ruling).
@@ -3161,6 +3216,20 @@ const resources = {
 			registrationRequestRejectChecklistRequired: 'Completa la lista de verificación antes de rechazar.',
 			registrationRequestRejectFailed: 'No se pudo registrar el rechazo. Inténtalo de nuevo.',
 			registrationRequestUnverifiable: 'La firma de esta solicitud no se puede verificar, así que no se puede aprobar ni rechazar aquí. No se usó ninguna firma tuya.',
+			registrationRequestUpdatePrefix: 'Actualización:',
+			registrationRequestUpdateBody:
+				'Este votante está cambiando los datos de un registro existente. Aprobar reemplaza los datos de abajo; el registro y su teléfono no cambian.',
+			registrationRequestUpdateNoChanges: 'Esta actualización no cambia ningún dato.',
+			registrationRequestUpdateNoValue: '(ninguno)',
+			registrationRequestUpdateRemovedValue: '(eliminado)',
+			registrationRequestUpdateCurrentUnavailable: 'El registro que cambia esta actualización no se puede leer en este teléfono, así que no se puede comparar ni aprobar aquí.',
+			registrationRequestUpdateCurrentUnread: 'Algunos datos actuales están sellados para otros funcionarios, así que solo se comparan los campos públicos.',
+			registrationRequestUpdateRefusedTarget: 'Esta actualización nombra un registro que esta autoridad no tiene, así que no se puede aprobar. No se usó ninguna firma tuya.',
+			registrationRequestUpdateRefusedNotActive: 'El registro que cambia esta actualización está suspendido, revocado o vencido, así que no se puede aprobar. No se usó ninguna firma tuya.',
+			registrationRequestUpdateRefusedDevice: 'El teléfono que envió esta actualización no es el registrado para votar por esta persona, así que no se puede aprobar. No se usó ninguna firma tuya.',
+			registrationRequestUpdateRefusedProof: 'Esta actualización no está firmada con la clave de votación del teléfono registrado, así que no se puede aprobar. No se usó ninguna firma tuya.',
+			registrationRequestUpdateRefusedStale:
+				'Estos datos cambiaron después de que el votante hizo esta actualización, así que no se puede aprobar. Recházala; el votante puede enviar una nueva.',
 			// Closing a stale request: above a vrg threshold of 1, after the session has been open 7 days.
 			registrationRequestStaleCloseNote:
 				'Sin decisión tras {{days}} días. Cualquier funcionario puede ahora cerrar esta solicitud como rechazada, y se avisará a quien la envió.',
@@ -3290,6 +3359,12 @@ const resources = {
 			associationApprovalNoEvidenceBanner:
 				'Este votante no envió ni un código de registro ni datos de identidad. Solo puedes rechazar esta solicitud.',
 			associationApprovalCandidatesHeading: 'Posibles registrantes',
+			associationApprovalCandidateRegistered: 'Registrado el {{registered}}',
+			associationApprovalCandidateRegisteredApproved: 'Registrado el {{registered}}, aprobado el {{approved}}',
+			associationApprovalCandidateHasDevice: 'Tiene un dispositivo: {{devices}}',
+			associationApprovalCandidateNoDevice: 'Aún sin dispositivo',
+			associationApprovalCandidateRequestRejected: 'Solicitud de dispositivo rechazada el {{date}}',
+			associationApprovalCandidateRequestPending: 'Solicitud de dispositivo en espera desde el {{date}}',
 			associationApprovalEnteredFieldsHeading: 'Introducido por el votante',
 			associationApprovalRegistrantRecordHeading: 'Registro del registrante',
 			associationApprovalCoSignRequired:
@@ -3384,7 +3459,8 @@ const resources = {
 			resultsPublish: 'Publicar resultados',
 			resultsPublishing: 'Publicando…',
 			resultsPublishConfirmTitle: '¿Publicar estos resultados?',
-			resultsPublishConfirmBody: 'Vas a publicar el recuento de {{blocks}} bloques de votos ({{votes}} votos válidos) de este dispositivo. No se podrá cambiar después. Si esperas más bloques, espera y toca Actualizar primero.',
+			resultsPublishConfirmBody: 'Vas a publicar el recuento de {{blocks}} bloques de votos ({{votes}} votos válidos) de este dispositivo. Antes de publicar se comprueba en los otros teléfonos si llegaron votos tardíos, y solo se publica si el recuento no cambia. No se podrá cambiar después.',
+			resultsPublishConfirmBodyZero: 'No se contó ningún voto. Vas a publicar un resultado de cero votos para esta elección. Antes de publicar se comprueba en los otros teléfonos si llegaron votos tardíos, y solo se publica si el recuento sigue en cero. No se podrá cambiar después.',
 			resultsPublishCancel: 'Cancelar',
 			resultsPublishConfirm: 'Publicar',
 			resultsPublishNoKey: 'Este dispositivo no tiene clave de firma, así que no puede publicar. Configura una en Ajustes.',
@@ -3394,6 +3470,22 @@ const resources = {
 			resultsPublishNotOfficer: 'Solo un funcionario actual de esta autoridad puede publicar el recuento. No se escribió nada.',
 			resultsPublishKeysNotReleased: 'Las partes de la clave aún no están todas liberadas en este dispositivo, así que no se publicó nada.',
 			resultsPublishFailed: 'No se pudieron publicar los resultados. Inténtalo de nuevo.',
+			resultsNoVotesCast: 'No se emitió ningún voto en esta elección.',
+			resultsPublishNoTimeline:
+				'Este dispositivo no tiene el cronograma de la elección, así que no sabe cuándo se pueden publicar los resultados. Vuelve a la elección y abre Resultados otra vez.',
+			resultsPublishFrom: 'Los resultados se pueden publicar a partir del {{date}}.',
+			resultsPublishChecking: 'Buscando votos tardíos…',
+			resultsPublishCountChanged: 'Llegaron votos nuevos. Revisa el nuevo recuento y vuelve a pulsar Publicar.',
+			resultsPublishUnreachable: 'No se pudo contactar con los teléfonos de los miembros para buscar votos tardíos, así que no se publicó nada. Inténtalo de nuevo.',
+			resultsPublishRecountFailed: 'No se pudieron volver a contar los votos, así que no se publicó nada. Inténtalo de nuevo.',
+			resultsPublishTryAgain: 'Reintentar',
+			resultsReadyToPublish: 'Los resultados están listos para publicar',
+			resultsZeroReadyToPublish: 'No se contó ningún voto. Al publicar se comprueba primero si llegan votos tardíos de los otros teléfonos y luego se publica un resultado de cero votos.',
+			resultsReadyToPublishHint: 'Revisa el recuento de abajo y pulsa Publicar. No se publica nada hasta que lo hagas.',
+			resultsReadyNoticeChannel: 'Novedades',
+			resultsReadyNoticeTitle: 'Resultados listos para publicar: {{election}}',
+			resultsReadyNoticeTitleNoName: 'Resultados listos para publicar',
+			resultsReadyNoticeText: 'Abre la app para revisar el recuento y pulsar Publicar.',
 			keyholderReleaseError: 'No se pudo liberar tu parte. Inténtalo de nuevo.',
 			keyholderReleaseInProgress: 'Liberando tu parte…',
 			// officerIntakeKey* group — gap-fill, not in 62-UI-SPEC (D-04 recipient key). Consumer: 62-21.
