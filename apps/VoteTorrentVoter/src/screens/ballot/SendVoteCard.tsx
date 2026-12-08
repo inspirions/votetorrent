@@ -4,7 +4,10 @@
  * A saved vote is sent together with at least 2 other voters' votes (a vote pool) through the
  * authority's rendezvous. The card shows, per ballot, whether it is waiting for voters, waiting to
  * be confirmed, sent, or not sent — and what that means for the vote (it stays saved on this phone
- * until it is sent). All work runs through `engines/vote-send-flow.ts`; this component only keeps
+ * until it is sent). While a ballot waits for its pool, the line says how many more voters must be
+ * sending at the same time (POOL_MIN_BLOCK_SIZE in all), that leaving this screen stops the wait, and
+ * that a vote still unsent when voting closes is not counted (run 2026-12-08 finding 2: "3 needed" left
+ * two ready voters guessing). All work runs through `engines/vote-send-flow.ts`; this component only keeps
  * the statuses and never holds the opened record. No raw error text is ever shown. The status lines
  * the card shows are traced through `vtDebug` (silent unless the __DEV__ debug switch is on).
  */
@@ -13,6 +16,7 @@ import {Platform, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useTheme} from '@react-navigation/native';
 import type {ExtendedTheme} from '@react-navigation/native';
 import {useTranslation} from 'react-i18next';
+import {POOL_MIN_BLOCK_SIZE} from '@votetorrent/vote-engine/rn';
 import {useVoterApp} from '../../providers/VoterAppProvider';
 import {runVoteSendFlow} from '../../engines/vote-send-flow';
 import type {VoteSendFlowResult} from '../../engines/vote-send-flow';
@@ -154,7 +158,14 @@ export default function SendVoteCard({electionId, electionRevision, envelope, ba
 	const lineFor = (status: BallotSendStatus | undefined): {text: string, tone: 'ok' | 'muted' | 'warn'} | null => {
 		if (status === undefined) return null;
 		switch (status.phase) {
-			case 'waiting': return {text: t('send.waiting', {size: status.size}), tone: 'muted'};
+			case 'waiting': {
+				// `size` counts this voter's own vote; a block never forms below POOL_MIN_BLOCK_SIZE.
+				const more = Math.max(0, POOL_MIN_BLOCK_SIZE - status.size);
+				return {
+					text: more > 0 ? t('send.waiting', {count: more, size: status.size, min: POOL_MIN_BLOCK_SIZE}) : t('send.waitingFull'),
+					tone: 'muted',
+				};
+			}
 			case 'joined': return {text: t('send.joined'), tone: 'muted'};
 			case 'confirming': return {text: isIos ? t('send.confirming') : t('send.confirming.android'), tone: 'muted'};
 			case 'sent': return {text: t('send.sent'), tone: 'ok'};
