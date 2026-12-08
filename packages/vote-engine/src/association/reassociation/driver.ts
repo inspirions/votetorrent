@@ -343,7 +343,7 @@ async function describeCandidates (
     try {
       const latest = await host.ctx.db
         .prepare(
-          'select Status, SubmittedAt, DecidedAt from AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :candidateRegistrantId order by SubmittedAt desc'
+          'select Status, SubmittedAt, DecidedAt from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and RegistrantId = :candidateRegistrantId order by SubmittedAt desc'
         )
         .get({ rowAuthorityId: authorityId, candidateRegistrantId: candidate.registrantId })
       if (latest) {
