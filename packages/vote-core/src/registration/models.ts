@@ -435,6 +435,38 @@ export interface RegisterInit {
     expiration: Timestamp | string
     details: RegisterSelectivePayload
   }
+
+  /**
+   * Present only on an "Update registration" request: the payload replaces the existing registrant's
+   * details instead of creating a registrant. Absent on every new registration, so every existing
+   * payload reads exactly as before. See {@link RegistrationUpdateClaim}.
+   */
+  update?: RegistrationUpdateClaim
+}
+
+/**
+ * The part of an update request's payload that names what it changes and proves who asked.
+ *
+ * Authorization rule (checked by the officer's approval before any officer signature is spent):
+ * `deviceKey` must hold a current `Association` for `registrantId`, and `deviceSignature` must be that
+ * device key's signature over `registrationUpdateProofDigest` (vote-engine), which binds the request id,
+ * the requester key that signs the request itself, and this whole payload except the signature. So only
+ * the phone that votes for this registrant, with its biometric-gated key, can change its details; the
+ * request's own requester-key signature (DG-1) then covers the payload, signature included.
+ *
+ * `base` is the registrant's current detail commitments when the voter made the update (compare-and-swap):
+ * approval refuses the update once any of them has changed, so two updates made from the same details
+ * cannot both apply, and an older one never overwrites a newer one.
+ */
+export interface RegistrationUpdateClaim {
+  /** The registrant being updated. Must equal `registrant.id`. */
+  registrantId: string
+  /** The phone's current, associated P-256 device key (read with getCurrentDeviceKey, never provisioned). */
+  deviceKey: string
+  /** The registrant's detail commitments the update was made from. */
+  base: { privateCid: string; publicCid?: string; selectiveCid?: string }
+  /** The device key's signature (hex) over the update proof digest; absent only while being built. */
+  deviceSignature?: string
 }
 
 /** ********* Registration Request protocol + approval inbox (Phase 48) ***********/
@@ -660,6 +692,8 @@ export interface RegistrationRequestListRow {
   receivedAt: string
   lastName?: string
   firstName?: string
+  /** True when the opened payload is an "Update registration" request (`RegisterInit.update`). */
+  isUpdate?: boolean
   hasPriorRejections: boolean
 
   /**

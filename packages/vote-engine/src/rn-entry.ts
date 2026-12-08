@@ -59,6 +59,9 @@ export { LocalStorageReact } from './local-storage-react.js'
 // (D-06) BOTH RN apps (voter + authority) build a 'registration' case, so this
 // single export serves both.
 export { RegistrationEngine } from './registration/registration-engine.js'
+// "Update registration": the Voter signs the update proof digest with its device key (workflows
+// runRegistrationUpdate), and the officer side checks it; one definition, here.
+export { REGISTRATION_UPDATE_PROOF_DOMAIN, isRegistrationUpdate, registrationUpdateProofDigest, verifyRegistrationUpdateProof } from './registration/registration-update.js'
 // Phase 47 (D-09/Pattern 2): the authority app's EngineFactory builds an
 // 'authorityConfig' case (AuthorityPeer / PollingDevice administration), so
 // AuthorityConfigEngine must be reachable from this controlled RN-safe seam

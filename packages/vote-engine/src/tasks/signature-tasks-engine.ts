@@ -13,7 +13,7 @@ import { resolveSignedSubmittedAt } from '../signing/signed-submitted-at.js'
 import { toIsoZDatetime, toDeferredCheckDatetime, restoreCanonicalDatetime, reZuluDatetime, rethrow as rethrowHelper } from '../signing/ceremony-helpers.js'
 import { digestToBytes, formatPgRange, formatScoreRange, nowCanonicalDatetime, parseJsonOr } from '../utils.js'
 import type { EngineContext } from '../types.js'
-import { verificationCid, isChecklistGateMet, RegistrantAlreadyExistsError, AdminPromotionError, RegistrationDuplicateError, RegistrationContentAccessError, RequesterSignatureUnverifiableError } from '@votetorrent/vote-core'
+import { verificationCid, isChecklistGateMet, RegistrantAlreadyExistsError, AdminPromotionError, RegistrationDuplicateError, RegistrationContentAccessError, RequesterSignatureUnverifiableError, RegistrationUpdateRefusedError } from '@votetorrent/vote-core'
 import { openRegistrationPayload } from '../registration/sealed-registration-content.js'
 import type {
   ISigningEngine,
@@ -44,6 +44,7 @@ import { BALLOT_HEADER_TID } from '../election/election-engine.js'
 import { CompleteSignatureBuilder } from './builders/index.js'
 import { allocateTid } from '../database/tid-allocator.js'
 import { RegistrationEngine } from '../registration/registration-engine.js'
+import { checkRegistrationUpdate, isRegistrationUpdate } from '../registration/registration-update.js'
 import { registrationRequestNotClosedSql, readDuplicateClosure } from '../registration/duplicate-closure.js'
 import { resolveRecordValidity } from '../association/record-validity.js'
 import { AuthorityEngine } from '../authority/authority-engine.js'
@@ -980,7 +981,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
           // RegistrationDuplicateError through undecorated — this.rethrow() below wraps any plain
           // Error into a fresh `new Error(...)` and would destroy the instanceof check each typed
           // error exists to provide.
-          if (err instanceof RegistrantAlreadyExistsError || err instanceof RegistrationDuplicateError || err instanceof RegistrationContentAccessError || err instanceof RequesterSignatureUnverifiableError) {
+          if (err instanceof RegistrantAlreadyExistsError || err instanceof RegistrationDuplicateError || err instanceof RegistrationContentAccessError || err instanceof RequesterSignatureUnverifiableError || err instanceof RegistrationUpdateRefusedError) {
             throw err
           }
           this.rethrow(err, 'completeSignature (registrant pre-check)')
@@ -1159,7 +1160,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
           // site above — finalizeRegistrantApproval's own defence-in-depth guard, and register()
           // itself, can both throw RegistrantAlreadyExistsError; resolveAcceptableRegistrantApproval
           // (called internally) can throw RegistrationDuplicateError. Neither may be re-wrapped.
-          if (err instanceof RegistrantAlreadyExistsError || err instanceof RegistrationDuplicateError || err instanceof RegistrationContentAccessError || err instanceof RequesterSignatureUnverifiableError) {
+          if (err instanceof RegistrantAlreadyExistsError || err instanceof RegistrationDuplicateError || err instanceof RegistrationContentAccessError || err instanceof RequesterSignatureUnverifiableError || err instanceof RegistrationUpdateRefusedError) {
             throw err
           }
           this.rethrow(err, 'completeSignature (finalize registrant)')
@@ -1702,6 +1703,8 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     submittedAt: string
     receivedAt: string
     decidingOfficerUserId: string
+    /** True for an "Update registration" request (the payload carries `update`). */
+    isUpdate: boolean
   }> {
     const ctx = this.ctx!
 
@@ -1715,7 +1718,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     }
     const extRow = await ctx.db
       .prepare(
-        `select E.RequestId, R.AuthorityId, R.Payload, R.PayloadCid, R.Status, R.SubmittedAt, R.ReceivedAt
+        `select E.RequestId, R.AuthorityId, R.RequesterKey, R.Payload, R.PayloadCid, R.Status, R.SubmittedAt, R.ReceivedAt
            from RegistrantSignatureTaskExtension E
              join Registration.RegistrationRequest R on R.Id = E.RequestId
            where E.TaskId = :taskId`
@@ -1723,6 +1726,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
       .get({ taskId }) as {
         RequestId: string
         AuthorityId: string
+        RequesterKey: string
         Payload: string
         PayloadCid: string
         Status: string
@@ -1865,14 +1869,31 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     // has already been spent. Throws the SAME typed error register() throws so both
     // paths are instanceof-identical and there is exactly one message for this condition
     // (must_haves: "Only ONE error message exists for the already-registered condition").
-    const existingRegistrant = await ctx.db
-      .prepare('select 1 from Registrant where Id = :id')
-      .get({ id: init.registrant.id })
-    if (existingRegistrant) {
-      throw new RegistrantAlreadyExistsError(init.registrant.id, requestId)
+    //
+    // "Update registration": an update request names an EXISTING registrant on purpose, so the
+    // collision refusal is replaced, for it only, by the update's own authorization rule
+    // (registration-update.ts checkRegistrationUpdate: the target is active at this authority, the
+    // named device key holds a current association for it and signed this request, and the details
+    // it was made from are still the current ones). Same ordering: before any signature is spent.
+    const isUpdate = isRegistrationUpdate(init)
+    if (isUpdate) {
+      await checkRegistrationUpdate(ctx.db, {
+        requestId,
+        authorityId: extRow.AuthorityId,
+        requesterKey: extRow.RequesterKey,
+        payload: init,
+        nowMs: Date.now()
+      })
+    } else {
+      const existingRegistrant = await ctx.db
+        .prepare('select 1 from Registrant where Id = :id')
+        .get({ id: init.registrant.id })
+      if (existingRegistrant) {
+        throw new RegistrantAlreadyExistsError(init.registrant.id, requestId)
+      }
     }
 
-    return { requestId, authorityId: extRow.AuthorityId, init, submittedAt, receivedAt, decidingOfficerUserId }
+    return { requestId, authorityId: extRow.AuthorityId, init, submittedAt, receivedAt, decidingOfficerUserId, isUpdate }
   }
 
   /**
@@ -1999,7 +2020,7 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     // already been proven acceptable. This second call exists so a future caller that reaches
     // finalizeRegistrantApproval directly gets the SAME refusals from the SAME producer — never a
     // duplicated or drifted copy of the CR-02/CR-03 checks.
-    const { requestId, authorityId, init, submittedAt, receivedAt, decidingOfficerUserId } = await this.resolveAcceptableRegistrantApproval(taskId)
+    const { requestId, authorityId, init, submittedAt, receivedAt, decidingOfficerUserId, isUpdate } = await this.resolveAcceptableRegistrantApproval(taskId)
 
     const tid = await allocateTid(ctx.db, 'registration-request')
 
@@ -2055,11 +2076,15 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     // transitively covers the checklist. This runs under a 'vrg'-scoped AdminSigning ceremony —
     // AdminSigning.UserIdValid requires merely that the signer be some officer at that authority —
     // it does not require a 'vrg'-scoped officer specifically (Phase 999.1).
-    const { registrantExpiration } = await resolveRecordValidity(ctx, init.electionId)
-    init.registrant.expiration = registrantExpiration
-    init.private.expiration = registrantExpiration
-    if (init.selective) {
-      init.selective.expiration = registrantExpiration
+    // An update keeps the registrant's own expiration (prepareUpdateRegistrant reads it): changing
+    // details is not a renewal, so no policy-derived validity is applied to it.
+    if (!isUpdate) {
+      const { registrantExpiration } = await resolveRecordValidity(ctx, init.electionId)
+      init.registrant.expiration = registrantExpiration
+      init.private.expiration = registrantExpiration
+      if (init.selective) {
+        init.selective.expiration = registrantExpiration
+      }
     }
 
     // Batched signing (signing/signature-batch.ts): prepareRegister fixes every value the
@@ -2067,7 +2092,10 @@ export class SignatureTasksEngine implements ISignatureTasksEngine {
     // The Registrant row's own vrg digest covers its row-level signature, so it cannot be in the
     // same batch and signs through the plain callback afterwards (one more prompt). A caller's
     // batched signer that already covers them all is used as-is.
-    const prepared = await new RegistrationEngine(ctx).prepareRegister(init)
+    // An update rewrites the existing Registrant row and adds the new detail rows (no second registrant,
+    // the Association rows untouched); a new registration inserts them, as always.
+    const registrationEngine = new RegistrationEngine(ctx)
+    const prepared = isUpdate ? await registrationEngine.prepareUpdateRegistrant(init) : await registrationEngine.prepareRegister(init)
     const dg2Row = await ctx.db.prepare(digestExpr).get(digestParams as Record<string, SqlValue>)
     if (!dg2Row || dg2Row.d == null) {
       throw new Error('SignatureTasksEngine.finalizeRegistrantApproval: DG-2 Digest() returned null — crypto plugin not registered?')
