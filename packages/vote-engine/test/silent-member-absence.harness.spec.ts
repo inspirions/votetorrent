@@ -26,6 +26,12 @@
  *   N = never synced: C's strand block store never finishes a write, so C is admitted and meshed but its first
  *       sync cannot complete (the Redmi's "join gave up" case); C holds SMA_HOLD_MS (default 30 s) like that,
  *       still not writable, before it goes silent. `cWritable` records whether the stall held.
+ *   X = the phones' relay instead of R's plain libp2p one: an in-process CadreNode built exactly as
+ *       packages/p2p-probe-host/relay-only.mjs builds it (party `votetorrent-relay`, nodeClass server, strandFilter
+ *       none, no relay init, so cadre-core's party relay defaults: no data or duration cap, 128 slots, a 2 h
+ *       reservation TTL, and cadre-core's connection monitor, a ping every 35 s with a 30 s deadline). Loopback
+ *       ws, not the rig's LAN address. For every relayed leg (R or X) the relay's own reservation store and its
+ *       connections to C are watched, and A's control node probes a dial to C every 15 s.
  *
  * Polled every second on A and on B, capped at SMA_CAP_MS (default 180 s, scaled by P2P_HARNESS_TIMEOUT_SCALE):
  *   T1 = Registration.AuthorityIntakePolicy (read once before the silence, as the apps had);
@@ -52,7 +58,7 @@ const SCALE = Number(process.env.P2P_HARNESS_TIMEOUT_SCALE ?? 1)
 const ms = (n: number): number => Math.round(n * SCALE)
 const CAP_MS = Number(process.env.SMA_CAP_MS ?? ms(180_000))
 const ORDER_RAW = (process.env.SMA_ORDER ?? 'KDDKS').toUpperCase()
-const ORDER: string[] = (ORDER_RAW.includes(',') ? ORDER_RAW.split(',') : /^[KSD]+$/.test(ORDER_RAW) ? ORDER_RAW.split('') : [ORDER_RAW]).map((t) => t.trim()).filter((t) => /^R?N?[KSD]$/.test(t))
+const ORDER: string[] = (ORDER_RAW.includes(',') ? ORDER_RAW.split(',') : /^[KSD]+$/.test(ORDER_RAW) ? ORDER_RAW.split('') : [ORDER_RAW]).map((t) => t.trim()).filter((t) => /^[RX]?N?[KSD]$/.test(t))
 const HOLD_MS = Number(process.env.SMA_HOLD_MS ?? ms(30_000))
 const CLUSTER_SIZE = 4
 const AUTHORITY_ID = 'authority-never-wrote-a-policy'
@@ -63,9 +69,26 @@ const PKG_DIR = join(HERE, '..')
 const CHILD = join(HERE, 'harness', 'silent-member-child.ts')
 
 type Act = 'K' | 'S' | 'D'
-interface Arm { label: string, relay: boolean, stall: boolean, act: Act }
+interface Arm { label: string, relay: boolean, relayKind: 'loopback' | 'cadre' | null, stall: boolean, act: Act }
 function parseArm (token: string): Arm {
-  return { label: token, relay: token.startsWith('R'), stall: token.includes('N'), act: token.slice(-1) as Act }
+  const relayKind = token.startsWith('R') ? 'loopback' : token.startsWith('X') ? 'cadre' : null
+  return { label: token, relay: relayKind !== null, relayKind, stall: token.includes('N'), act: token.slice(-1) as Act }
+}
+
+interface RelayWatch {
+  /** ms from the silence until the relay no longer held a reservation for C's control / strand peer (null: held to the end). */
+  ctlReservationGoneMs: number | null
+  strandReservationGoneMs: number | null
+  /** ms from the silence until the relay had no connection left to C's control / strand peer. */
+  ctlConnGoneMs: number | null
+  strandConnGoneMs: number | null
+  /** Did C's strand node hold a reservation at the silence? */
+  strandReserved: boolean
+  /** The relay's configured reservation TTL, read back from its store. */
+  reservationTtlMs: number | null
+  /** A's control node dialling C's control peer every 15 s: at (ms from silence), took ms, outcome. */
+  probes: Array<{ at: number, ms: number, outcome: string }>
+  watchedMs: number
 }
 
 const sleep = async (n: number): Promise<void> => { await new Promise<void>((resolve) => setTimeout(resolve, n)) }
@@ -109,6 +132,7 @@ interface LegResult {
   cWritable: boolean | null
   /** Were A's strand connections to C relayed (`/p2p-circuit`)? */
   aToCRelayed: boolean | null
+  relayWatch?: RelayWatch
   baselineAMs: number
   baselineBMs: number
   baselineOk: boolean
@@ -180,10 +204,42 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
   let fallbackChecksTotal = 0
   let relay: any
   let relayAddr = ''
+  let cadreRelay: any
+  let cadreRelayAddr = ''
 
   before(async function () {
+    this.timeout(ms(120_000))
+    if (ORDER.some((t) => t.startsWith('X'))) {
+      // relay-only.mjs's node, verbatim where it matters (no relay init: cadre-core's party relay defaults).
+      const { CadreNode } = await import('@serfab/cadre-core')
+      const { memoryNodeStorage } = await import('@optimystic/db-p2p')
+      const { webSockets } = await import('@libp2p/websockets')
+      const { generateKeyPair } = await import('@libp2p/crypto/keys')
+      const byScope = new Map<string, any>()
+      cadreRelay = new CadreNode({
+        privateKey: await generateKeyPair('Ed25519'),
+        controlNetwork: { partyId: 'votetorrent-relay', bootstrapNodes: [] },
+        nodeClass: 'server',
+        strandFilter: { mode: 'none' },
+        requireSignedSchemas: false,
+        storage: {
+          open: async (scope: unknown) => {
+            const id = typeof scope === 'string' ? scope : JSON.stringify(scope ?? 'default')
+            if (!byScope.has(id)) byScope.set(id, memoryNodeStorage())
+            return byScope.get(id)
+          }
+        },
+        hibernation: { enabled: false },
+        network: { transports: [webSockets()], listenAddrs: ['/ip4/127.0.0.1/tcp/0/ws'] }
+      } as any)
+      await cadreRelay.start()
+      const ctl = cadreRelay.getControlNode()
+      cadreRelayAddr = ctl.getMultiaddrs().map((m: any) => m.toString()).find((a: string) => a.includes('/ws/p2p/')) ?? ''
+      const store = ctl.services.relay.reservationStore
+      console.log(`[sma] cadre relay ${cadreRelayAddr} limits ${JSON.stringify({ applyDefaultLimit: store.applyDefaultLimit, maxReservations: store.maxReservations, reservationTtlMs: store.reservationTtl })}`)
+      expect(store.applyDefaultLimit, 'the rig relay is uncapped').to.equal(false)
+    }
     if (!ORDER.some((t) => t.startsWith('R'))) return
-    this.timeout(ms(60_000))
     const { createLibp2p } = await import('libp2p')
     const { webSockets } = await import('@libp2p/websockets')
     const { noise } = await import('@chainsafe/libp2p-noise')
@@ -205,12 +261,18 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
 
   after(async function () {
     try { await relay?.stop() } catch { /* idempotent */ }
+    try { await cadreRelay?.stop() } catch { /* idempotent */ }
     if (results.length === 0) return
     const f = (s: Series): string => `${s.firstFailMs ?? '-'}/${s.firstFailReason ?? '-'}/${s.recoveredMs ?? 'never'} f${s.failures} s${s.successes} relapse${s.relapses} max${s.maxReadMs}`
     console.log(`[sma] RESULTS cap=${CAP_MS}ms (series = firstFailMs/reason/recoveredMs, counts, slowest read; ms from the silence)`)
     console.log('[sma] leg arm cJoin cWritable relayed baselineA baselineB ok leave | A.T1 | B.T1 | A.T2 | A.T3 | A->C conns at fail/end | fallbackChecks')
     for (const r of results) {
       console.log(`[sma] ${r.leg} ${r.arm} ${r.cJoinMs} ${String(r.cWritable)} ${String(r.aToCRelayed)} ${r.baselineAMs} ${r.baselineBMs} ${String(r.baselineOk)} ${r.leaveHow ?? '-'}${r.leaveMs !== undefined ? `(${r.leaveMs}ms)` : ''}${r.leaveError ? ` [${r.leaveError}]` : ''} | ${f(r.a)} | ${f(r.b)} | ${f(r.t2)} | ${f(r.t3)} | ${r.aConnToCAtFail ?? '-'}/${r.aConnToCAtEnd} | ${r.fallbackChecks}${r.error ? ` ERROR ${r.error}` : ''}`)
+    }
+    for (const r of results) {
+      const w = r.relayWatch
+      if (!w) continue
+      console.log(`[sma] relay ${r.leg} ${r.arm}: ttl=${w.reservationTtlMs} resvGone ctl=${w.ctlReservationGoneMs ?? 'held'} strand=${w.strandReserved ? (w.strandReservationGoneMs ?? 'held') : 'none'} connGone ctl=${w.ctlConnGoneMs ?? 'held'} strand=${w.strandConnGoneMs ?? 'held'} watched=${w.watchedMs} probes=${w.probes.map((p) => `${p.at}:${p.ms}:${p.outcome}`).join(' ')}`)
     }
     console.log(`[sma] JSON ${JSON.stringify(results)}`)
   })
@@ -222,8 +284,10 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
     }
     let harness: TwoNodeHarness | undefined
     let child: ChildHandle | undefined
+    let watching = false
     try {
       let extraConfig: Record<string, unknown> | undefined
+      const legRelayAddr = arm.relayKind === 'cadre' ? cadreRelayAddr : relayAddr
       if (arm.relay) {
         const { webSockets } = await import('@libp2p/websockets')
         const { circuitRelayTransport } = await import('@libp2p/circuit-relay-v2')
@@ -231,7 +295,7 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
           network: {
             transports: [webSockets(), circuitRelayTransport({ reservationConcurrency: 1 })],
             listenAddrs: ['/ip4/127.0.0.1/tcp/0/ws'],
-            relayAddrs: [relayAddr],
+            relayAddrs: [legRelayAddr],
             requireRelay: false
           }
         }
@@ -255,7 +319,7 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
         invitation: encoded,
         strandId,
         clusterSize: CLUSTER_SIZE,
-        ...(arm.relay ? { relayAddr } : {}),
+        ...(arm.relay ? { relayAddr: legRelayAddr } : {}),
         ...(arm.stall ? { stallSync: true, holdMs: HOLD_MS, memberStrandPeers: [aStrandNode.peerId.toString(), bStrandNode.peerId.toString()] } : {})
       })
       const ready = await child.next('ready', ms(240_000) + (arm.stall ? HOLD_MS : 0))
@@ -293,8 +357,61 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
         if (left.error) result.leaveError = left.error
         await sleep(2000)
       }
+      // The relay side, for relayed legs: its reservation store and its connections to C, from the silence on.
+      const relayCtl = arm.relayKind === 'cadre' ? cadreRelay.getControlNode() : arm.relayKind === 'loopback' ? relay : undefined
+      const store = relayCtl?.services?.relay?.reservationStore
+      const cCtl: string = ready.ctlPeerId
+      const { peerIdFromString } = await import('@libp2p/peer-id')
+      const held = (peer: string): boolean => store?.get(peerIdFromString(peer)) != null
+      const relayConns = (peer: string): number => (relayCtl?.getConnections(peerIdFromString(peer)) ?? []).length
+      const watch: RelayWatch | undefined = relayCtl
+        ? {
+            ctlReservationGoneMs: null,
+            strandReservationGoneMs: null,
+            ctlConnGoneMs: null,
+            strandConnGoneMs: null,
+            strandReserved: held(cStrand),
+            reservationTtlMs: store?.reservationTtl ?? null,
+            probes: [],
+            watchedMs: 0
+          }
+        : undefined
+      if (watch) {
+        result.relayWatch = watch
+        console.log(`[sma] leg ${leg} ${arm.label}: at silence relay holds C ctl resv=${String(held(cCtl))} strand resv=${String(watch.strandReserved)} conns ctl=${relayConns(cCtl)} strand=${relayConns(cStrand)}`)
+      }
+
       const t0 = Date.now()
       child.proc.kill(arm.act === 'S' ? 'SIGSTOP' : 'SIGKILL')
+
+      watching = watch !== undefined
+      const watcher = (async () => {
+        while (watching && watch) {
+          const at = Date.now() - t0
+          if (watch.ctlReservationGoneMs === null && !held(cCtl)) watch.ctlReservationGoneMs = at
+          if (watch.strandReserved && watch.strandReservationGoneMs === null && !held(cStrand)) watch.strandReservationGoneMs = at
+          if (watch.ctlConnGoneMs === null && relayConns(cCtl) === 0) watch.ctlConnGoneMs = at
+          if (watch.strandConnGoneMs === null && relayConns(cStrand) === 0) watch.strandConnGoneMs = at
+          watch.watchedMs = at
+          await sleep(250)
+        }
+      })()
+      const prober = (async () => {
+        const aCtlNode = harness!.nodeA.node.getControlNode()
+        while (watching && watch) {
+          const at = Date.now() - t0
+          const existing = (aCtlNode.getConnections(peerIdFromString(cCtl)) ?? []).length
+          const p0 = Date.now()
+          let outcome = existing > 0 ? 'ok(existing)' : 'ok'
+          try {
+            await aCtlNode.dial(peerIdFromString(cCtl), { signal: AbortSignal.timeout(ms(60_000)) })
+          } catch (err) {
+            outcome = `${(err as Error)?.name ?? 'Error'}:${String((err as Error)?.message ?? '').replace(/\s+/g, ' ').slice(0, 80)}`
+          }
+          watch.probes.push({ at, ms: Date.now() - p0, outcome })
+          for (const until = Date.now() + 15_000; watching && Date.now() < until;) await sleep(250)
+        }
+      })()
 
       const readOnce = async (series: Series, read: () => Promise<unknown>, onFail?: (reason: string) => Promise<void>): Promise<void> => {
         const r0 = Date.now()
@@ -353,16 +470,23 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
         await readOnce(result.b, async () => await readIntakePolicyFrom(portB, AUTHORITY_ID))
         await readOnce(result.t2, t2Read)
         await readOnce(result.t3, t3Read)
-        // Done once every series has stayed good for 10 reads (after a recovery, or from the start).
-        const done = [result.a, result.b, result.t2, result.t3].every((s) => s.recoveredMs !== null ? s.afterRecovery >= 10 : (s.failures === 0 && s.successes >= 10))
+        // Done once every series has stayed good for 10 reads (after a recovery, or from the start), and on a
+        // relayed leg once the relay has dropped its connections to C (its reservation lives the full TTL).
+        const readsDone = [result.a, result.b, result.t2, result.t3].every((s) => s.recoveredMs !== null ? s.afterRecovery >= 10 : (s.failures === 0 && s.successes >= 10))
+        const relayDone = watch === undefined || (watch.ctlConnGoneMs !== null && watch.strandConnGoneMs !== null && watch.probes.length >= 2)
+        const done = readsDone && relayDone
         if (done) break
         await sleep(1000)
       }
       result.aConnToCAtEnd = connsTo(aStrandNode, cStrand)
+      watching = false
+      await watcher
+      await prober
     } catch (err) {
       result.error = `${(err as Error)?.name}: ${String((err as Error)?.message).slice(0, 300)}`
       if (child) console.log(`[sma] leg ${leg} node-C tail:\n${child.tail()}`)
     } finally {
+      watching = false
       try { child?.proc.kill('SIGKILL') } catch { /* gone */ }
       try { await harness?.stop() } catch { /* idempotent */ }
     }
