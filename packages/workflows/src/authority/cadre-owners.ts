@@ -111,7 +111,7 @@ export async function addCadreOwner(node: CadreOwnersNode, rawKey: string, label
     return { ok: true, added }
   } catch (error) {
     if (refusalCode(error) === 'alone') return { ok: false, reason: 'alone' }
-    console.warn('[cadre-owners] add failed:', errorName(error))
+    console.warn('[cadre-owners] add failed:', describeOwnerFailure(error))
     return { ok: false, reason: 'failed' }
   }
 }
@@ -136,7 +136,7 @@ export async function removeCadreOwner(node: CadreOwnersNode, key: string): Prom
   } catch (error) {
     const code = refusalCode(error)
     if (code !== undefined) return { ok: false, reason: asBlock(code) }
-    console.warn('[cadre-owners] remove failed:', errorName(error))
+    console.warn('[cadre-owners] remove failed:', describeOwnerFailure(error))
     return { ok: false, reason: 'failed' }
   }
 }
@@ -154,6 +154,18 @@ function refusalCode(error: unknown): string | undefined {
   return e.name === 'OwnerKeyAddRefusedError' || e.name === 'OwnerKeyRemovalRefusedError' ? e.code : undefined
 }
 
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error
+/** A key, signature, stamp or peer id: any base64, base64url or hex run of 20 or more characters. */
+const KEY_MATERIAL_RE = /[A-Za-z0-9+/_=-]{20,}/g
+const MAX_DETAIL = 240
+
+/**
+ * The error's class and message (and its cause's), with anything key-shaped cut out, so a logged
+ * failure names the CHECK constraint that refused it (`ConstraintError: CHECK constraint failed:
+ * Authorized`) without logging a key.
+ */
+export function describeOwnerFailure(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error
+  const scrub = (text: string): string => text.replace(KEY_MATERIAL_RE, '<redacted>').slice(0, MAX_DETAIL)
+  const cause = error.cause instanceof Error ? ` (cause ${error.cause.name}: ${scrub(error.cause.message)})` : ''
+  return `${error.name}: ${scrub(error.message)}${cause}`
 }

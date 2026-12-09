@@ -1,3 +1,23 @@
+diff --git a/dist/src/planner/building/constraint-builder.js b/dist/src/planner/building/constraint-builder.js
+index 41661c3ba17b65f95d29c3d43e69dd4f45c53dc4..567e6ca017dfb3ef59f11dd3dbcd8b395fc95c11 100644
+--- a/dist/src/planner/building/constraint-builder.js
++++ b/dist/src/planner/building/constraint-builder.js
+@@ -95,7 +95,14 @@ additionalConstraints = []) {
+                 // The declared nullability is honest here: these checks read the row only
+                 // after NOT NULL has passed (`evaluateRowConstraints`), so `is null` over a
+                 // NOT NULL column may fold.
+-                const newColumnType = columnSchemaToScalarType(tableColumn);
++                // VoteTorrent patch (delete-new-row-nullable): not on DELETE. A DELETE has no NEW
++                // row (delete.js builds its NEW attributes nullable, "always NULL for DELETE"), and
++                // 5.9's `is null` fold over the declared type turned a delete branch's
++                // `new.<pk> is null` into false: cadre-core's `OwnerKey.Authorized`
++                // (`check on insert, delete`) refused every signed owner removal. Restores 5.7.1.
++                const newColumnType = operation === RowOpFlag.DELETE
++                    ? columnSchemaToScalarType(tableColumn, { nullable: true })
++                    : columnSchemaToScalarType(tableColumn);
+                 // NEW.column
+                 constraintScope.registerSymbol(`new.${colNameLower}`, (exp, s) => new ColumnReferenceNode(s, exp, newColumnType, newAttrId, tableColIndex));
+                 // Relation-qualified write-row correlation (lens decomposition rewrite) — the
 diff --git a/dist/src/planner/building/mutation-context.js b/dist/src/planner/building/mutation-context.js
 index c97f3b04ac21694f297c8d0ed08bac2c4894314d..cf0c78c6ea4fee22d02926944367b18be1ab5e13 100644
 --- a/dist/src/planner/building/mutation-context.js
