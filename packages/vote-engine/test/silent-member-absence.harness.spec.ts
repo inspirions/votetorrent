@@ -19,6 +19,14 @@
  *   D = option D: C calls forgetJoinedStrand (stopStrand if that refuses), then SIGKILL 2 s later.
  * Order from SMA_ORDER (default KDDKS), so a fixed order does not confound arm with position.
  *
+ * Second pass (2026-12-09): an arm may carry prefixes, comma-separated in SMA_ORDER (e.g. `RK,NS,RNK`):
+ *   R = relay: a loopback circuit relay; C has no listen address and its gater refuses every dial that is not to the
+ *       relay or a `/p2p-circuit` address, so C reaches A and B only through it (A and B hold reservations on it
+ *       and dial each other directly), as a phone does.
+ *   N = never synced: C's strand block store never finishes a write, so C is admitted and meshed but its first
+ *       sync cannot complete (the Redmi's "join gave up" case); C holds SMA_HOLD_MS (default 30 s) like that,
+ *       still not writable, before it goes silent. `cWritable` records whether the stall held.
+ *
  * Polled every second on A and on B, capped at SMA_CAP_MS (default 180 s, scaled by P2P_HARNESS_TIMEOUT_SCALE):
  *   T1 = Registration.AuthorityIntakePolicy (read once before the silence, as the apps had);
  *   T2 = ElectionRecordValidityPolicy (App schema), on A only, never touched before the silence;
@@ -43,7 +51,9 @@ import { readIntakePolicyFrom, readIntakePolicyOrDefault } from '../src/intake/p
 const SCALE = Number(process.env.P2P_HARNESS_TIMEOUT_SCALE ?? 1)
 const ms = (n: number): number => Math.round(n * SCALE)
 const CAP_MS = Number(process.env.SMA_CAP_MS ?? ms(180_000))
-const ORDER = (process.env.SMA_ORDER ?? 'KDDKS').toUpperCase().split('').filter((c) => c === 'K' || c === 'S' || c === 'D') as Arm[]
+const ORDER_RAW = (process.env.SMA_ORDER ?? 'KDDKS').toUpperCase()
+const ORDER: string[] = (ORDER_RAW.includes(',') ? ORDER_RAW.split(',') : /^[KSD]+$/.test(ORDER_RAW) ? ORDER_RAW.split('') : [ORDER_RAW]).map((t) => t.trim()).filter((t) => /^R?N?[KSD]$/.test(t))
+const HOLD_MS = Number(process.env.SMA_HOLD_MS ?? ms(30_000))
 const CLUSTER_SIZE = 4
 const AUTHORITY_ID = 'authority-never-wrote-a-policy'
 const ELECTION_ID = 'election-never-wrote-a-validity-policy'
@@ -52,7 +62,11 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_DIR = join(HERE, '..')
 const CHILD = join(HERE, 'harness', 'silent-member-child.ts')
 
-type Arm = 'K' | 'S' | 'D'
+type Act = 'K' | 'S' | 'D'
+interface Arm { label: string, relay: boolean, stall: boolean, act: Act }
+function parseArm (token: string): Arm {
+  return { label: token, relay: token.startsWith('R'), stall: token.includes('N'), act: token.slice(-1) as Act }
+}
 
 const sleep = async (n: number): Promise<void> => { await new Promise<void>((resolve) => setTimeout(resolve, n)) }
 
@@ -89,8 +103,12 @@ function newSeries (): Series {
 
 interface LegResult {
   leg: number
-  arm: Arm
+  arm: string
   cJoinMs: number
+  /** Was C writable when it went silent? (false is the point of an N arm) */
+  cWritable: boolean | null
+  /** Were A's strand connections to C relayed (`/p2p-circuit`)? */
+  aToCRelayed: boolean | null
   baselineAMs: number
   baselineBMs: number
   baselineOk: boolean
@@ -123,7 +141,11 @@ function spawnChild (): ChildHandle {
   })
   const lines: string[] = []
   const keep = (chunk: Buffer): void => {
-    for (const l of chunk.toString().split('\n')) if (l.trim()) lines.push(l)
+    for (const l of chunk.toString().split('\n')) {
+      if (!l.trim()) continue
+      lines.push(l)
+      if (l.startsWith('[node-C]')) console.log(`[sma] ${l}`)
+    }
     while (lines.length > 40) lines.shift()
   }
   proc.stdout?.on('data', keep)
@@ -156,29 +178,65 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
   this.timeout(ms(7_200_000))
   const results: LegResult[] = []
   let fallbackChecksTotal = 0
+  let relay: any
+  let relayAddr = ''
+
+  before(async function () {
+    if (!ORDER.some((t) => t.startsWith('R'))) return
+    this.timeout(ms(60_000))
+    const { createLibp2p } = await import('libp2p')
+    const { webSockets } = await import('@libp2p/websockets')
+    const { noise } = await import('@chainsafe/libp2p-noise')
+    const { yamux } = await import('@chainsafe/libp2p-yamux')
+    const { identify } = await import('@libp2p/identify')
+    const { circuitRelayServer } = await import('@libp2p/circuit-relay-v2')
+    relay = await createLibp2p({
+      transports: [webSockets()],
+      connectionEncrypters: [noise()],
+      streamMuxers: [yamux()],
+      addresses: { listen: ['/ip4/127.0.0.1/tcp/0/ws'] },
+      services: { identify: identify(), relay: circuitRelayServer({ reservations: { applyDefaultLimit: false, maxReservations: 128 } }) }
+    } as any)
+    relayAddr = relay.getMultiaddrs().map((m: any) => m.toString()).find((a: string) => a.includes('/ws')) ?? ''
+    expect(relayAddr, 'relay ws address').to.match(/\/ws\/p2p\//)
+  })
   let peersUnreachableSeen = 0
   const fallbackLeaks: string[] = []
 
-  after(function () {
+  after(async function () {
+    try { await relay?.stop() } catch { /* idempotent */ }
     if (results.length === 0) return
     const f = (s: Series): string => `${s.firstFailMs ?? '-'}/${s.firstFailReason ?? '-'}/${s.recoveredMs ?? 'never'} f${s.failures} s${s.successes} relapse${s.relapses} max${s.maxReadMs}`
     console.log(`[sma] RESULTS cap=${CAP_MS}ms (series = firstFailMs/reason/recoveredMs, counts, slowest read; ms from the silence)`)
-    console.log('[sma] leg arm cJoin baselineA baselineB ok leave | A.T1 | B.T1 | A.T2 | A.T3 | A->C conns at fail/end | fallbackChecks')
+    console.log('[sma] leg arm cJoin cWritable relayed baselineA baselineB ok leave | A.T1 | B.T1 | A.T2 | A.T3 | A->C conns at fail/end | fallbackChecks')
     for (const r of results) {
-      console.log(`[sma] ${r.leg} ${r.arm} ${r.cJoinMs} ${r.baselineAMs} ${r.baselineBMs} ${String(r.baselineOk)} ${r.leaveHow ?? '-'}${r.leaveMs !== undefined ? `(${r.leaveMs}ms)` : ''}${r.leaveError ? ` [${r.leaveError}]` : ''} | ${f(r.a)} | ${f(r.b)} | ${f(r.t2)} | ${f(r.t3)} | ${r.aConnToCAtFail ?? '-'}/${r.aConnToCAtEnd} | ${r.fallbackChecks}${r.error ? ` ERROR ${r.error}` : ''}`)
+      console.log(`[sma] ${r.leg} ${r.arm} ${r.cJoinMs} ${String(r.cWritable)} ${String(r.aToCRelayed)} ${r.baselineAMs} ${r.baselineBMs} ${String(r.baselineOk)} ${r.leaveHow ?? '-'}${r.leaveMs !== undefined ? `(${r.leaveMs}ms)` : ''}${r.leaveError ? ` [${r.leaveError}]` : ''} | ${f(r.a)} | ${f(r.b)} | ${f(r.t2)} | ${f(r.t3)} | ${r.aConnToCAtFail ?? '-'}/${r.aConnToCAtEnd} | ${r.fallbackChecks}${r.error ? ` ERROR ${r.error}` : ''}`)
     }
     console.log(`[sma] JSON ${JSON.stringify(results)}`)
   })
 
   async function runLeg (leg: number, arm: Arm): Promise<LegResult> {
     const result: LegResult = {
-      leg, arm, cJoinMs: 0, baselineAMs: 0, baselineBMs: 0, baselineOk: false,
+      leg, arm: arm.label, cJoinMs: 0, cWritable: null, aToCRelayed: null, baselineAMs: 0, baselineBMs: 0, baselineOk: false,
       a: newSeries(), b: newSeries(), t2: newSeries(), t3: newSeries(), aConnToCAtFail: null, aConnToCAtEnd: 0, fallbackChecks: 0
     }
     let harness: TwoNodeHarness | undefined
     let child: ChildHandle | undefined
     try {
-      harness = await startTwoNodeHarness({ clusterSize: CLUSTER_SIZE, log: () => undefined })
+      let extraConfig: Record<string, unknown> | undefined
+      if (arm.relay) {
+        const { webSockets } = await import('@libp2p/websockets')
+        const { circuitRelayTransport } = await import('@libp2p/circuit-relay-v2')
+        extraConfig = {
+          network: {
+            transports: [webSockets(), circuitRelayTransport({ reservationConcurrency: 1 })],
+            listenAddrs: ['/ip4/127.0.0.1/tcp/0/ws'],
+            relayAddrs: [relayAddr],
+            requireRelay: false
+          }
+        }
+      }
+      harness = await startTwoNodeHarness({ clusterSize: CLUSTER_SIZE, log: () => undefined, ...(extraConfig ? { extraConfig } : {}) })
       const { strandId, dbA, dbB } = await harness.openSharedStrand()
       const portA = intakeQueryPortFromDb(dbA)
       const portB = intakeQueryPortFromDb(dbB)
@@ -188,17 +246,33 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
       // --- C joins, as a Voter that scanned a join code.
       child = spawnChild()
       const { encoded } = await harness.nodeA.node.createCadreInvitation({ uses: 1, expiresInMs: 15 * 60_000 })
-      child.proc.send({ type: 'join', partyId: harness.partyId, bootstrap: ctlAddr, invitation: encoded, strandId, clusterSize: CLUSTER_SIZE })
-      const ready = await child.next('ready', ms(240_000))
-      result.cJoinMs = ready.joinMs
-      const cStrand: string = ready.strandPeerId
       const aStrandNode = harness.nodeA.node.getStrand(strandId).libp2pNode
       const bStrandNode = harness.nodeB.node.getStrand(strandId).libp2pNode
+      child.proc.send({
+        type: 'join',
+        partyId: harness.partyId,
+        bootstrap: ctlAddr,
+        invitation: encoded,
+        strandId,
+        clusterSize: CLUSTER_SIZE,
+        ...(arm.relay ? { relayAddr } : {}),
+        ...(arm.stall ? { stallSync: true, holdMs: HOLD_MS, memberStrandPeers: [aStrandNode.peerId.toString(), bStrandNode.peerId.toString()] } : {})
+      })
+      const ready = await child.next('ready', ms(240_000) + (arm.stall ? HOLD_MS : 0))
+      result.cJoinMs = ready.joinMs
+      result.cWritable = ready.writable === true
+      const cStrand: string = ready.strandPeerId
       const connsTo = (n: any, peer: string): number => (n.getConnections() ?? []).filter((c: any) => c.remotePeer.toString() === peer).length
-      for (const deadline = Date.now() + ms(60_000); connsTo(aStrandNode, cStrand) === 0 || connsTo(bStrandNode, cStrand) === 0; await sleep(250)) {
+      // A never-synced C may be meshed with only one of them; a synced one is expected to reach both.
+      const meshed = (): boolean => arm.stall
+        ? connsTo(aStrandNode, cStrand) + connsTo(bStrandNode, cStrand) > 0
+        : connsTo(aStrandNode, cStrand) > 0 && connsTo(bStrandNode, cStrand) > 0
+      for (const deadline = Date.now() + ms(60_000); !meshed(); await sleep(250)) {
         if (Date.now() > deadline) throw new Error(`A/B strand nodes never connected to C (A=${connsTo(aStrandNode, cStrand)} B=${connsTo(bStrandNode, cStrand)})`)
       }
-      await sleep(5000)
+      const aToC = [...aStrandNode.getConnections(), ...bStrandNode.getConnections()].filter((c: any) => c.remotePeer.toString() === cStrand)
+      result.aToCRelayed = aToC.length === 0 ? null : aToC.every((c: any) => String(c.remoteAddr).includes('/p2p-circuit'))
+      if (!arm.stall) await sleep(5000)
 
       // --- Baseline: all three up. The absence is confirmed by everyone, so the read gives the default.
       let t = Date.now()
@@ -208,10 +282,10 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
       const baseB = await readIntakePolicyFrom(portB, AUTHORITY_ID)
       result.baselineBMs = Date.now() - t
       result.baselineOk = baseA.isDefault && baseB.isDefault && baseA.revision === 0
-      console.log(`[sma] leg ${leg} ${arm}: C joined in ${result.cJoinMs}ms; baseline A ${result.baselineAMs}ms B ${result.baselineBMs}ms default=${String(result.baselineOk)}`)
+      console.log(`[sma] leg ${leg} ${arm.label}: C ready in ${result.cJoinMs}ms writable=${String(result.cWritable)} relayed=${String(result.aToCRelayed)}; baseline A ${result.baselineAMs}ms B ${result.baselineBMs}ms default=${String(result.baselineOk)}`)
 
       // --- C goes silent.
-      if (arm === 'D') {
+      if (arm.act === 'D') {
         child.proc.send({ type: 'leave' })
         const left = await child.next('left', ms(60_000))
         result.leaveHow = left.how
@@ -220,7 +294,7 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
         await sleep(2000)
       }
       const t0 = Date.now()
-      child.proc.kill(arm === 'S' ? 'SIGSTOP' : 'SIGKILL')
+      child.proc.kill(arm.act === 'S' ? 'SIGSTOP' : 'SIGKILL')
 
       const readOnce = async (series: Series, read: () => Promise<unknown>, onFail?: (reason: string) => Promise<void>): Promise<void> => {
         const r0 = Date.now()
@@ -295,10 +369,10 @@ describeP2PHarness('one silent cohort member and a never-written table (silent m
     return result
   }
 
-  for (const [i, arm] of ORDER.entries()) {
-    it(`leg ${i + 1} (${arm}): reads of a never-written table after node-C goes silent`, async function () {
-      this.timeout(CAP_MS + ms(600_000))
-      const r = await runLeg(i + 1, arm)
+  for (const [i, token] of ORDER.entries()) {
+    it(`leg ${i + 1} (${token}): reads of a never-written table after node-C goes silent`, async function () {
+      this.timeout(CAP_MS + HOLD_MS + ms(600_000))
+      const r = await runLeg(i + 1, parseArm(token))
       results.push(r)
       const f = (s: Series): string => `firstFail=${s.firstFailMs ?? '-'} (${s.firstFailReason ?? '-'}) recovered=${s.recoveredMs ?? 'never'} f=${s.failures} s=${s.successes} relapses=${s.relapses} maxRead=${s.maxReadMs}`
       console.log(`[sma] leg ${r.leg} ${r.arm}: A.T1 ${f(r.a)} | B.T1 ${f(r.b)} | A.T2 ${f(r.t2)} | A.T3 ${f(r.t3)} | A->C conns ${r.aConnToCAtFail ?? '-'}/${r.aConnToCAtEnd} | fallback ok ${r.fallbackChecks}${r.error ? ` | ERROR ${r.error}` : ''}`)
