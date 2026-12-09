@@ -40,6 +40,7 @@ import { useApp } from "../../../providers/AppProvider";
 import { useDeviceSigningErrorHandler } from "../../../hooks/useDeviceSigningErrorHandler";
 import { MAX_BRIDGE_FILES_PER_PICK, pickBridgeFiles } from "../../../engines/pick-bridge-files";
 import { runSigningAction, type SigningAction } from "../../../engines/signing-action";
+import { countKey } from "../../../i18n/count-key";
 
 const DECISION_FILE_MIME_TYPE = "application/json";
 
@@ -55,6 +56,11 @@ export interface FilesystemBridgeCardProps {
 	onSigningError: (message: string) => void;
 	/** An action started: the screen clears its error slot. */
 	onActionStart?: () => void;
+	/**
+	 * The officer's Encrypted Intake is known to be off. A registration request cannot be stored
+	 * without it, so the card says so up front instead of leaving a bare error count.
+	 */
+	intakeOff?: boolean;
 }
 
 interface ImportSummary {
@@ -97,6 +103,7 @@ export function FilesystemBridgeCard({
 	onImported,
 	onSigningError,
 	onActionStart,
+	intakeOff = false,
 }: FilesystemBridgeCardProps) {
 	const { colors } = useTheme() as ExtendedTheme;
 	const { t } = useTranslation();
@@ -331,6 +338,15 @@ export function FilesystemBridgeCard({
 				busy={importing}
 				onPress={handleImport}
 			/>
+			{intakeOff && (
+				<ThemedText
+					type="small"
+					testID="filesystem-bridge-intake-off"
+					style={summary !== undefined && summary.errors > 0 ? { color: colors.error } : muted}
+				>
+					{t("bulkImportSyncFilesystemIntakeOffHint")}
+				</ThemedText>
+			)}
 			{importNotice !== undefined && (
 				<ThemedText type="small" testID="filesystem-bridge-import-notice" style={{ color: colors.error }}>
 					{importNotice === "too-many"
@@ -343,29 +359,37 @@ export function FilesystemBridgeCard({
 			{summary !== undefined && (
 				<View testID="filesystem-bridge-import-summary" style={localStyles.lines}>
 					<ThemedText type="small" testID="filesystem-bridge-imported">
-						{t("bulkImportSyncImportedCountLabel", { count: summary.imported })}
+						{t(countKey("bulkImportSyncImportedCountLabel", summary.imported), { count: summary.imported })}
 					</ThemedText>
-					<ThemedText type="small" testID="filesystem-bridge-pending">
-						{t("bulkImportSyncPendingCountLabel", { count: summary.pending })}
-					</ThemedText>
+					{/* Requests the import could not store, not requests waiting for a decision: after a
+					    clean import there are none, so the line only appears when it says something. */}
+					{summary.pending > 0 && (
+						<ThemedText type="small" testID="filesystem-bridge-pending">
+							{t(countKey("bulkImportSyncPendingCountLabel", summary.pending), { count: summary.pending })}
+						</ThemedText>
+					)}
 					{summary.errors > 0 && (
 						<ThemedText type="small" testID="filesystem-bridge-errors" style={{ color: colors.error }}>
-							{t("bulkImportSyncErrorCountLabel", { count: summary.errors })}
+							{t(countKey("bulkImportSyncErrorCountLabel", summary.errors), { count: summary.errors })}
 						</ThemedText>
 					)}
 					{summary.unreadable > 0 && (
 						<ThemedText type="small" testID="filesystem-bridge-unreadable" style={muted}>
-							{t("bulkImportSyncFilesystemUnreadableLabel", { count: summary.unreadable })}
+							{t(countKey("bulkImportSyncFilesystemUnreadableLabel", summary.unreadable), {
+								count: summary.unreadable,
+							})}
 						</ThemedText>
 					)}
 					{summary.tooLarge > 0 && (
 						<ThemedText type="small" testID="filesystem-bridge-too-large" style={muted}>
-							{t("bulkImportSyncFilesystemTooLargeLabel", { count: summary.tooLarge })}
+							{t(countKey("bulkImportSyncFilesystemTooLargeLabel", summary.tooLarge), { count: summary.tooLarge })}
 						</ThemedText>
 					)}
 					{summary.otherAuthority > 0 && (
 						<ThemedText type="small" testID="filesystem-bridge-other-authority" style={muted}>
-							{t("bulkImportSyncFilesystemOtherAuthorityLabel", { count: summary.otherAuthority })}
+							{t(countKey("bulkImportSyncFilesystemOtherAuthorityLabel", summary.otherAuthority), {
+								count: summary.otherAuthority,
+							})}
 						</ThemedText>
 					)}
 				</View>

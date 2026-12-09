@@ -1129,6 +1129,18 @@ describe("BulkImportSyncScreen — FilesystemBridgeCard gating follows 'vrg'", (
 		expect(mockBuildFilesystemDecisionExport).toHaveBeenCalledWith({ getEngine: mockGetEngine }, "auth-1");
 		present(tr, "filesystem-bridge-export-nothing");
 	});
+
+	it("the card shows the intake hint while Encrypted Intake is off, and not once it is on", async () => {
+		mockReadOfficerIntakeKeyState.mockImplementation(async () => "not-enabled");
+		let tr = await renderScreen();
+		await flushTicks(4);
+		present(tr, "filesystem-bridge-intake-off");
+
+		mockReadOfficerIntakeKeyState.mockImplementation(async () => "enabled");
+		tr = await renderScreen();
+		await flushTicks(4);
+		absent(tr, "filesystem-bridge-intake-off");
+	});
 });
 
 // ---------------------------------------------------------------------------

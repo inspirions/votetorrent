@@ -376,6 +376,7 @@ export function BulkImportSyncScreen() {
 					onActionStart={clearErrorMessage}
 					onImported={handleFilesystemImported}
 					onSigningError={setErrorMessage}
+					intakeOff={intakeKeyState === "not-enabled"}
 				/>
 			</View>
 

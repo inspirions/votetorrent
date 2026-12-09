@@ -3,6 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { utf8ToBytes } from '@noble/hashes/utils.js'
 import { asText, digestToBytes, nowCanonicalDatetime, SEQUENCE_ALLOCATION_ATTEMPTS } from '../utils.js'
 import { seedSignedMutation } from '../signing/signed-mutation.js'
+import { createBatchedSigner } from '../signing/signature-batch.js'
 import { allocateTid } from '../database/tid-allocator.js'
 import { resolveSignedSubmittedAt } from '../signing/signed-submitted-at.js'
 import { toIsoZDatetime, toDeferredCheckDatetime, reZuluDatetime, restoreCanonicalDatetime, resolveSign as resolveSignHelper, requireCtx as requireCtxHelper, rethrow as rethrowHelper } from '../signing/ceremony-helpers.js'
@@ -180,6 +181,15 @@ const SUBMITTED_AT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
  * `sha256(DeviceId)` — the same hash convention `Association.DeviceHash`/
  * `PollingDevice.DeviceHash` document.
  */
+/**
+ * The `AttestationChallenge.InsertValid` digest tuple. One constant for the ceremony and for the
+ * LEG 1 batch plan, so the digest the officer signs in a batch is the one the CHECK recomputes.
+ * Bind names `challengeNonce`/`challengeAuthorityId` avoid seedSignedMutation's reserved binds.
+ */
+const CHALLENGE_DIGEST_EXPR = 'select Digest(:tid, :challengeNonce, :challengeAuthorityId, :registrantId, :deviceKey, :electionId) as d'
+/** `AssociationRequest.TransitionValid`'s challenge-echo clause: Digest(context.Tid, new.Id, new.Status, new.ChallengeNonce). */
+const CHALLENGE_TRANSITION_DIGEST_EXPR = 'select Digest(:tid, :requestId, :status, :challengeNonce) as d'
+
 export class AssociationEngine implements IAssociationEngine, IReassociationEngine {
   /**
    * D-18: same-process holding pen for a validated staged attestation answer, keyed by
@@ -296,9 +306,24 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     signatureOrCallback: SignatureOrCallback,
     electionId?: string
   ): Promise<AttestationChallenge> {
+    return await this.issuePlannedChallenge(registrantId, deviceKey, signatureOrCallback, electionId)
+  }
+
+  /**
+   * `issueAttestationChallenge`, optionally with a Tid and nonce fixed in advance by LEG 1's batch
+   * plan (`planChallengeBatch`), so their digest was already in the batch the officer signed. Kept
+   * private: no outside caller may choose a challenge nonce.
+   */
+  private async issuePlannedChallenge (
+    registrantId: string,
+    deviceKey: string,
+    signatureOrCallback: SignatureOrCallback,
+    electionId?: string,
+    planned?: { tid: number, nonce: string }
+  ): Promise<AttestationChallenge> {
     this.requireCtx('issueAttestationChallenge')
     const ctx = this.ctx!
-    const tid = await allocateTid(ctx.db, 'association')
+    const tid = planned?.tid ?? await allocateTid(ctx.db, 'association')
     try {
       const registrantRow = await ctx.db
         .prepare('select AuthorityId from Registrant where Id = :registrantId')
@@ -309,7 +334,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       const authorityId = asText(registrantRow.AuthorityId, 'Registrant.AuthorityId')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const nonce: string = (globalThis as any).crypto.randomUUID()
+      const nonce: string = planned?.nonce ?? (globalThis as any).crypto.randomUUID()
       const electionIdValue = electionId ?? null
 
       // NOTE: bind names `challengeNonce`/`challengeAuthorityId` (NOT `nonce`/`authorityId`) —
@@ -324,7 +349,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // `:electionId` is now the LAST slot in this 6-argument tuple; both sides moved together
       // in the same commit (45-04/51-05 atomicity requirement) — a slot/arity mismatch fails
       // every insert.
-      const digestExpr = 'select Digest(:tid, :challengeNonce, :challengeAuthorityId, :registrantId, :deviceKey, :electionId) as d'
+      const digestExpr = CHALLENGE_DIGEST_EXPR
       const digestParams = { tid, challengeNonce: nonce, challengeAuthorityId: authorityId, registrantId, deviceKey, electionId: electionIdValue }
       const signingNonce = await this.seedVrgMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback))
 
@@ -1469,6 +1494,59 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
   // ---------- 62-18 Task 2: transition helpers + D-41 synthetic rejection ----------
 
   /**
+   * LEG 1's batch plan: for each row about to be challenged, reserve the challenge insert's and the
+   * `'p' -> 'c'` transition's Tids and draw the challenge nonce NOW, and compute both digests with
+   * the same expressions (`CHALLENGE_DIGEST_EXPR`, `CHALLENGE_TRANSITION_DIGEST_EXPR`) and params
+   * `issuePlannedChallenge` / `writeChallengeTransition` will hand to `seedSignedMutation`. Index
+   * i of the result belongs to `rows[i]`. Reserved Tids a failed row never uses are simply skipped
+   * (the allocator only ever moves its high-water mark forward).
+   */
+  private async planChallengeBatch (
+    rows: ReadonlyArray<{ id: string, registrantId: string, deviceKey: string, electionId?: string }>
+  ): Promise<Array<{ challengeTid: number, transitionTid: number, nonce: string, challengeDigest: Uint8Array, transitionDigest: Uint8Array }>> {
+    if (rows.length === 0) return []
+    const ctx = this.ctx!
+    const firstChallengeTid = await allocateTid(ctx.db, 'association', rows.length)
+    const firstTransitionTid = await allocateTid(ctx.db, 'association-request', rows.length)
+    const digestOf = async (expr: string, params: Record<string, string | number | null>): Promise<Uint8Array> => {
+      const row = await ctx.db.prepare(expr).get(params)
+      if (!row || row.d == null) {
+        throw new Error('planChallengeBatch: Digest() returned null — crypto plugin not registered?')
+      }
+      return digestToBytes(row.d)
+    }
+    const plan: Array<{ challengeTid: number, transitionTid: number, nonce: string, challengeDigest: Uint8Array, transitionDigest: Uint8Array }> = []
+    for (const [i, row] of rows.entries()) {
+      const registrantRow = await ctx.db
+        .prepare('select AuthorityId from Registrant where Id = :registrantId')
+        .get({ registrantId: row.registrantId })
+      if (!registrantRow) {
+        throw new Error(`issueAttestationChallenge: Registrant not found for registrantId=${row.registrantId}`)
+      }
+      const challengeAuthorityId = asText(registrantRow.AuthorityId, 'Registrant.AuthorityId')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const nonce: string = (globalThis as any).crypto.randomUUID()
+      const challengeTid = firstChallengeTid + i
+      const transitionTid = firstTransitionTid + i
+      plan.push({
+        challengeTid,
+        transitionTid,
+        nonce,
+        challengeDigest: await digestOf(CHALLENGE_DIGEST_EXPR, {
+          tid: challengeTid,
+          challengeNonce: nonce,
+          challengeAuthorityId,
+          registrantId: row.registrantId,
+          deviceKey: row.deviceKey,
+          electionId: row.electionId ?? null
+        }),
+        transitionDigest: await digestOf(CHALLENGE_TRANSITION_DIGEST_EXPR, { tid: transitionTid, requestId: row.id, status: 'c', challengeNonce: nonce })
+      })
+    }
+    return plan
+  }
+
+  /**
    * 62-18 Task 2 — the leg-1 `'p' -> 'c'` challenge-echo transition, extracted verbatim out of
    * `processPendingAssociationRequests`'s former inline body (same SQL, same digest tuple, same
    * `SubmittedAt`/`ReceivedAt` rebinding — the partial-UPDATE trap). Re-reads the row's own
@@ -1479,7 +1557,8 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     requestId: string,
     authorityId: string,
     challengeNonce: string,
-    signatureOrCallback: SignatureOrCallback
+    signatureOrCallback: SignatureOrCallback,
+    plannedTid?: number
   ): Promise<void> {
     const ctx = this.ctx!
     const rowBefore = await ctx.db
@@ -1492,9 +1571,9 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     const submittedAt = await resolveSignedSubmittedAt(ctx.db, 'AssociationRequest', requestId, rowBefore.SubmittedAt as string)
     const receivedAt = restoreCanonicalDatetime(rowBefore.ReceivedAt as string)
 
-    const tid = await allocateTid(ctx.db, 'association-request')
+    const tid = plannedTid ?? await allocateTid(ctx.db, 'association-request')
     // TransitionValid's challenge-echo clause, field for field: Digest(context.Tid, new.Id, new.Status, new.ChallengeNonce).
-    const digestExpr = 'select Digest(:tid, :requestId, :status, :challengeNonce) as d'
+    const digestExpr = CHALLENGE_TRANSITION_DIGEST_EXPR
     const digestParams = { tid, requestId, status: 'c', challengeNonce }
     const signingNonce = await this.seedVrgMutation(ctx, authorityId, 'vrg', tid, digestExpr, digestParams, this.resolveSign(signatureOrCallback))
 
@@ -1725,6 +1804,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
         })
       }
 
+      const toChallenge: Array<{ row: (typeof pendingRows)[number], writer: AssociationEngine }> = []
       for (const row of pendingRows) {
         // 62-18 (D-41) — classify BEFORE issueAttestationChallenge, so an unresolved sentinel
         // row, a not-yet-replicated registrant, or a registrant that already has another device
@@ -1820,11 +1900,37 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
         // batch-fatal — `AdminSigning.UserIdValid` failing structurally is one of this phase's
         // own asserted properties, and swallowing it per-row would turn a security-relevant
         // misconfiguration into a silent no-op sync.
-        const challenge = await writer.issueAttestationChallenge(row.registrantId, row.deviceKey, signatureOrCallback, row.electionId)
+        // (That call is the issuePlannedChallenge in the loop below, once the batch is planned.)
+        toChallenge.push({ row, writer })
+      }
+
+      // Batched signing (signing/signature-batch.ts): every row challenged below costs two 'vrg'
+      // signatures (the AttestationChallenge insert and the 'p' -> 'c' transition). Their Tids
+      // and nonces are fixed first, so the officer signs ONE batch over exactly those digests: one
+      // biometric prompt for the whole pass on a per-use key (Android), where it used to be two
+      // per row. A pre-made Signature (not a callback) cannot sign a batch and keeps the old path.
+      const plan = await this.planChallengeBatch(toChallenge.map(({ row }) => row))
+      const batchSign: SignatureOrCallback = typeof signatureOrCallback === 'function' && plan.length > 0
+        ? createBatchedSigner(
+          plan.flatMap((p) => [p.challengeDigest, p.transitionDigest]),
+          this.resolveSign(signatureOrCallback),
+          () => console.warn('[signature-batch] association LEG 1: a row digest was outside the batch')
+        )
+        : signatureOrCallback
+
+      for (const [index, { row, writer }] of toChallenge.entries()) {
+        const planned = plan[index]
+        const challenge = await writer.issuePlannedChallenge(
+          row.registrantId,
+          row.deviceKey,
+          batchSign,
+          row.electionId,
+          planned === undefined ? undefined : { tid: planned.challengeTid, nonce: planned.nonce }
+        )
 
         try {
           // 62-18 Task 2: same SQL/digest/rebinding as before, now the shared helper.
-          await writer.writeChallengeTransition(row.id, authorityId, challenge.nonce, signatureOrCallback)
+          await writer.writeChallengeTransition(row.id, authorityId, challenge.nonce, batchSign, planned?.transitionTid)
 
           await intake.publishDecision({ requestId: row.id, status: 'c', challengeNonce: challenge.nonce, decidedAt: toIsoZDatetime(Date.now()) })
           challengesIssued++

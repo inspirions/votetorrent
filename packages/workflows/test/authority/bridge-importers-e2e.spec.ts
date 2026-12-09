@@ -68,9 +68,9 @@ interface Setup {
   deps: { getEngine: <T>(name: string) => Promise<T> }
 }
 
-async function setup (): Promise<Setup> {
+async function setup (options: { intake?: boolean } = {}): Promise<Setup> {
   const auth = await addTestAuthority(await createTestNetwork())
-  await provisionTestIntakeRecipient(auth.ctx, auth.authority.id)
+  if (options.intake !== false) await provisionTestIntakeRecipient(auth.ctx, auth.authority.id)
   const reg = new RegistrationEngine(auth.ctx)
   const assoc = new AssociationEngine(auth.ctx)
   const intake = { readIntakePolicy: async () => ({ restBridgeUrl: PUBLIC_URL }) }
@@ -392,5 +392,30 @@ describe('bridge importers — REST association, drop folder and phone flow agai
     expect(await unpackDecisionBundle(root, export2.text, { expectAuthorityId: s.auth.authority.id })).to.deep.equal({ written: 1, alreadyPresent: 2 })
     expect((await assocDevice.pollDecisions()).map((n) => [n.requestId, n.status])).to.deep.equal([[init.id, 'c'], [init.id, 'a']])
     expect(await s.assoc.getAssociation(init.registrantId, device.publicHex)).to.not.equal(undefined)
+  })
+  it('phone: with Encrypted Intake off nothing is stored and every request is an error; once it is on, the same files import', async () => {
+    const s = await setup({ intake: false })
+    const root = await mkdtemp(join(tmpdir(), 'bridge-importers-intake-'))
+    tempDirs.push(root)
+    const regSubmitter = new FilesystemRegistrationTransport({ rootDir: join(root, 'registration'), computeDigest: schemaDigest(s) })
+    const inits = [registrationInit(s.auth.authority.id), registrationInit(s.auth.authority.id)]
+    for (const i of inits) {
+      const k = randomTestKeyPair()
+      await regSubmitter.submitRequest(i, k.publicHex, signerFor(k))
+    }
+    const dir = join(root, 'registration', 'requests')
+    const picked = await Promise.all((await readdir(dir)).map(async (name) => ({ name, text: await readFile(join(dir, name), 'utf8') })))
+    expect(picked).to.have.length(2)
+
+    const off = await importPickedBridgeFiles({ deps: s.deps, authorityId: s.auth.authority.id, files: picked, sign: s.officerSign })
+    expect(off).to.include({ imported: 0 })
+    expect(off.errorItemIds).to.have.members(inits.map((i) => i.id))
+    for (const i of inits) expect(await s.reg.getRegistrationRequest(i.id), `${i.id} stored while intake is off`).to.equal(undefined)
+
+    await provisionTestIntakeRecipient(s.auth.ctx, s.auth.authority.id)
+    const on = await importPickedBridgeFiles({ deps: s.deps, authorityId: s.auth.authority.id, files: picked, sign: s.officerSign })
+    expect(on).to.include({ imported: 2, pending: 0 })
+    expect(on.errorItemIds).to.deep.equal([])
+    for (const i of inits) expect(await routeOf(s, 'RegistrationRequest', i.id)).to.equal('filesystem')
   })
 })

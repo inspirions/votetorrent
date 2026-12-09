@@ -295,6 +295,42 @@ describe('processPendingAssociationRequests — the D-05 automatic authority-sid
     expect(notice!.challengeNonce).to.equal(row!.ChallengeNonce)
   })
 
+  it('leg 1 signs ONE batch for every row it challenges: three pending rows cost one officer signature, and a batch-signed challenge still associates', async () => {
+    const s = await setup()
+    const devices = [randomTestKeyPair(), randomTestKeyPair(), randomTestKeyPair()]
+    const requestIds: string[] = []
+    for (const d of devices) requestIds.push(await submitDeviceRequest(s, d))
+
+    let officerSignatures = 0
+    const countingSign = async (digest: Uint8Array): Promise<Signature> => {
+      officerSignatures += 1
+      return await s.officerSign(digest)
+    }
+    const result = await s.engine.processPendingAssociationRequests(s.auth.authority.id, countingSign, s.transport)
+    expect(result.challengesIssued).to.equal(3)
+    // Two 'vrg' signatures per row (challenge insert + 'p' -> 'c' transition) used to be six prompts.
+    expect(officerSignatures, 'one batch signature for the whole pass').to.equal(1)
+
+    const nonces = new Set<string>()
+    for (const id of requestIds) {
+      const row = await s.auth.ctx.db.prepare('select Status, ChallengeNonce from Registration.AssociationRequest where Id = :id').get({ id })
+      expect(row?.Status).to.equal('c')
+      nonces.add(row!.ChallengeNonce as string)
+      const challenge = await s.auth.ctx.db
+        .prepare('select count(*) as n from Registration.AttestationChallenge where Nonce = :nonce')
+        .get({ nonce: row!.ChallengeNonce as string })
+      expect(Number(challenge?.n)).to.equal(1)
+    }
+    expect(nonces.size, 'every row has its own nonce').to.equal(3)
+
+    // The batch-signed challenge is a real one: the device's answer completes the association.
+    await stageAnswer(s, requestIds[0]!, devices[0]!, makeDeviceAttestation())
+    const second = await driveOnce(s)
+    expect(second.associated).to.equal(1)
+    const decided = await s.auth.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: requestIds[0]! })
+    expect(decided?.Status).to.equal('a')
+  })
+
   it("leg 2: builds an AssociateInit from the row + staged answer, calls associate(), writes 'c' -> 'a', and publishes an 'a' notice", async () => {
     const s = await setup()
     const deviceKeyPair = randomTestKeyPair()

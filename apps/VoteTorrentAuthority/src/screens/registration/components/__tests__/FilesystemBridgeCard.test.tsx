@@ -139,6 +139,7 @@ interface Props {
 	onImported?: jest.Mock;
 	onSigningError?: jest.Mock;
 	onActionStart?: jest.Mock;
+	intakeOff?: boolean;
 }
 
 async function mount(props: Props = {}) {
@@ -148,6 +149,7 @@ async function mount(props: Props = {}) {
 		onImported: props.onImported ?? jest.fn(),
 		onSigningError: props.onSigningError ?? jest.fn(),
 		onActionStart: props.onActionStart ?? jest.fn(),
+		intakeOff: props.intakeOff,
 	};
 	let tr!: renderer.ReactTestRenderer;
 	await act(async () => {
@@ -239,11 +241,12 @@ describe("FilesystemBridgeCard — import", () => {
 		expect(typeof arg.sign).toBe("function");
 
 		expect(textOf(tr, "filesystem-bridge-imported")).toBe("bulkImportSyncImportedCountLabel|count=3");
-		expect(textOf(tr, "filesystem-bridge-pending")).toBe("bulkImportSyncPendingCountLabel|count=1");
-		expect(textOf(tr, "filesystem-bridge-errors")).toBe("bulkImportSyncErrorCountLabel|count=1");
+		// A count of exactly 1 takes the singular key ("1 error", not "1 errors").
+		expect(textOf(tr, "filesystem-bridge-pending")).toBe("bulkImportSyncPendingCountLabelOne|count=1");
+		expect(textOf(tr, "filesystem-bridge-errors")).toBe("bulkImportSyncErrorCountLabelOne|count=1");
 		// 1 refused by the import + 2 the picker could not read
 		expect(textOf(tr, "filesystem-bridge-unreadable")).toBe("bulkImportSyncFilesystemUnreadableLabel|count=3");
-		expect(textOf(tr, "filesystem-bridge-too-large")).toBe("bulkImportSyncFilesystemTooLargeLabel|count=1");
+		expect(textOf(tr, "filesystem-bridge-too-large")).toBe("bulkImportSyncFilesystemTooLargeLabelOne|count=1");
 		expect(textOf(tr, "filesystem-bridge-other-authority")).toBe(
 			"bulkImportSyncFilesystemOtherAuthorityLabel|count=2",
 		);
@@ -259,10 +262,10 @@ describe("FilesystemBridgeCard — import", () => {
 		expect(mockResolveDeviceSigner).not.toHaveBeenCalled();
 	});
 
-	it("a clean import hides the error / unreadable / too-large / other-authority lines", async () => {
+	it("a clean import hides the pending / error / unreadable / too-large / other-authority lines", async () => {
 		mockPickBridgeFiles.mockResolvedValue({ kind: "picked", files: [{ text: "{}" }], tooLarge: 0, unreadable: 0 });
 		mockImportPickedBridgeFiles.mockResolvedValue(
-			importReport({ errorItemIds: [], unreadable: {}, otherAuthority: 0 }),
+			importReport({ pending: 0, errorItemIds: [], unreadable: {}, otherAuthority: 0 }),
 		);
 		const { tr } = await mount();
 
@@ -270,6 +273,7 @@ describe("FilesystemBridgeCard — import", () => {
 
 		expect(exists(tr, "filesystem-bridge-imported")).toBe(true);
 		for (const id of [
+			"filesystem-bridge-pending",
 			"filesystem-bridge-errors",
 			"filesystem-bridge-unreadable",
 			"filesystem-bridge-too-large",
@@ -277,6 +281,43 @@ describe("FilesystemBridgeCard — import", () => {
 		]) {
 			expect(exists(tr, id)).toBe(false);
 		}
+	});
+
+	it("counts of 1 take the singular key for every line; other counts keep the plural key", async () => {
+		mockPickBridgeFiles.mockResolvedValue({ kind: "picked", files: [{ text: "{}" }], tooLarge: 2, unreadable: 0 });
+		mockImportPickedBridgeFiles.mockResolvedValue(
+			importReport({ imported: 1, pending: 2, errorItemIds: ["a", "b"], unreadable: { "not-json": 1 }, otherAuthority: 1 }),
+		);
+		const { tr } = await mount();
+
+		await press(tr, "filesystem-bridge-import");
+
+		expect(textOf(tr, "filesystem-bridge-imported")).toBe("bulkImportSyncImportedCountLabelOne|count=1");
+		expect(textOf(tr, "filesystem-bridge-pending")).toBe("bulkImportSyncPendingCountLabel|count=2");
+		expect(textOf(tr, "filesystem-bridge-errors")).toBe("bulkImportSyncErrorCountLabel|count=2");
+		expect(textOf(tr, "filesystem-bridge-unreadable")).toBe("bulkImportSyncFilesystemUnreadableLabelOne|count=1");
+		expect(textOf(tr, "filesystem-bridge-too-large")).toBe("bulkImportSyncFilesystemTooLargeLabel|count=2");
+		expect(textOf(tr, "filesystem-bridge-other-authority")).toBe(
+			"bulkImportSyncFilesystemOtherAuthorityLabelOne|count=1",
+		);
+	});
+
+	it("with Encrypted Intake off the card says so before any import, and keeps saying it after a failed one", async () => {
+		mockPickBridgeFiles.mockResolvedValue({ kind: "picked", files: [{ text: "{}" }], tooLarge: 0, unreadable: 0 });
+		mockImportPickedBridgeFiles.mockResolvedValue(
+			importReport({ imported: 0, pending: 2, errorItemIds: ["a", "b"], unreadable: {}, otherAuthority: 0 }),
+		);
+		const { tr } = await mount({ intakeOff: true });
+
+		expect(textOf(tr, "filesystem-bridge-intake-off")).toBe("bulkImportSyncFilesystemIntakeOffHint");
+		await press(tr, "filesystem-bridge-import");
+		expect(textOf(tr, "filesystem-bridge-intake-off")).toBe("bulkImportSyncFilesystemIntakeOffHint");
+		expect(textOf(tr, "filesystem-bridge-errors")).toBe("bulkImportSyncErrorCountLabel|count=2");
+	});
+
+	it("with Encrypted Intake on (or unknown) there is no intake hint", async () => {
+		const { tr } = await mount();
+		expect(exists(tr, "filesystem-bridge-intake-off")).toBe(false);
 	});
 
 	it("a cancelled pick calls nothing else and shows no summary", async () => {
