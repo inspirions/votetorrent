@@ -51,6 +51,12 @@ const resources = {
 				"Can't reach the other phones. This phone is online, but none of the network's other phones answer. Check that they are open and online.",
 			decisionsNotShared:
 				'{{count}} decision(s) saved on this phone have not reached the network yet. Keep the app open and connected.',
+			// SigningWorkCard (Registration Requests inbox): the one officer sync that signs what is waiting.
+			signingWorkWaiting:
+				'{{count}} request(s) are waiting for your signature: device requests to answer, or decisions to send to the network.',
+			signingWorkSigning: 'Signing and sending the waiting requests…',
+			signingWorkNotFinished: "Some requests weren't signed or sent. Tap Sign now to try again.",
+			signingWorkSignNow: 'Sign now',
 			invalidBootstrapAddress: 'Invalid bootstrap address',
 			joinFailed: 'Could not join network',
 			cameraPermissionMessage: 'We need your permission to show the camera',
@@ -1876,6 +1882,11 @@ const resources = {
 				'No se puede llegar a los otros teléfonos. Este teléfono tiene conexión, pero ningún otro teléfono de la red responde. Comprueba que estén abiertos y en línea.',
 			decisionsNotShared:
 				'{{count}} decisión(es) guardada(s) en este teléfono aún no llegan a la red. Mantén la aplicación abierta y conectada.',
+			signingWorkWaiting:
+				'{{count}} solicitud(es) esperan tu firma: solicitudes de dispositivo por responder o decisiones por enviar a la red.',
+			signingWorkSigning: 'Firmando y enviando las solicitudes pendientes…',
+			signingWorkNotFinished: 'Algunas solicitudes no se firmaron ni se enviaron. Toca Firmar ahora para intentarlo de nuevo.',
+			signingWorkSignNow: 'Firmar ahora',
 			invalidBootstrapAddress: 'Dirección de bootstrap no válida',
 			joinFailed: 'No se pudo unir a la red',
 			cameraPermissionMessage: 'Necesitamos tu permiso para mostrar la cámara',

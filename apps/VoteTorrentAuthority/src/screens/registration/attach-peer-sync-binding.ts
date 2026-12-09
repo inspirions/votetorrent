@@ -10,6 +10,10 @@
  * associations) shares one biometric authorization where the platform allows it, and the action ends
  * when the sync settles. Such syncs run one at a time, so a sync never signs under another sync's
  * action. A sync that signs nothing never prompts (the shared binding resolves its signer lazily).
+ *
+ * Automatic intake: `intakeOnly` (never signs) waits its turn in the same queue as the officer's
+ * syncs, so it never overlaps one, and a sync started while it runs starts right after it.
+ * `readSigningWork` only reads, so it does not queue (like `readCounts`).
  */
 import type { Signature } from '@votetorrent/vote-core';
 import type { IKeyVault } from '@votetorrent/vote-engine/rn';
@@ -51,12 +55,20 @@ export function createPeerSyncBinding(deps: PeerSyncBindingDeps): SyncBindingHan
 		},
 		resolveVault: () => (deps.resolveVault ?? resolveAuthorityKeyVault)(),
 	});
+	/** Runs `work` after every earlier queued pass has settled; the queue survives a failure. */
+	function enqueue<T>(work: () => Promise<T>): Promise<T> {
+		const run = queue.then(work);
+		queue = run.catch(() => undefined);
+		return run;
+	}
 	return {
 		id: shared.id,
 		readCounts: (context) => shared.readCounts(context),
+		readSigningWork: (context) => shared.readSigningWork(context),
+		intakeOnly: (context) => enqueue(() => shared.intakeOnly(context)),
 		syncNow: (context) => {
-			if (!deps.createActionSigner) return shared.syncNow(context);
-			const run = queue.then(() =>
+			if (!deps.createActionSigner) return enqueue(() => shared.syncNow(context));
+			return enqueue(() =>
 				runSigningAction(async (action) => {
 					currentAction = action;
 					try {
@@ -66,8 +78,6 @@ export function createPeerSyncBinding(deps: PeerSyncBindingDeps): SyncBindingHan
 					}
 				}),
 			);
-			queue = run.catch(() => undefined);
-			return run;
 		},
 	};
 }
