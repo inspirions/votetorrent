@@ -33,6 +33,7 @@ import { ReassociationQueueSection } from "./components/ReassociationQueueSectio
 import { ReassociationReviewToggle } from "../elections/components/ReassociationReviewToggle";
 import { registrationContentUnreadKey } from "./continuity-review";
 import { TransparencyStatsCard } from "./components/TransparencyStatsCard";
+import { SigningWorkCard } from "./components/SigningWorkCard";
 import type { RootStackParamList } from "../../navigation/types";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useKeyboardInset } from "../../hooks/useKeyboardInset";
@@ -395,6 +396,12 @@ export default function RegistrationInboxScreen() {
 					onPress={() => navigation.navigate("BulkImportSync", { authorityId })}
 				/>
 			</View>
+
+			{/* Requests waiting for this officer's signature, and the one sync that signs them. Opening
+			    the inbox starts it once per new set of waiting requests (one prompt for the batch where
+			    the platform allows); renders nothing without 'vrg' or with nothing waiting. New requests
+			    themselves arrive with no tap (RegistrationIntakeHost). */}
+			<SigningWorkCard authorityId={authorityId} canWrite={canWrite} />
 
 			{/* Phase 51 plan 51-10 (D-06/D-19) — the concrete tap sequence into
 			    AssociationRequestStatusScreen, the read-only association-request
