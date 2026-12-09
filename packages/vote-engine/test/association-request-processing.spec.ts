@@ -99,6 +99,7 @@ import type {
   IAttestationVerifier,
   Signature
 } from '@votetorrent/vote-core'
+import { REGISTRANT_HAS_ACTIVE_DEVICE_REASON } from '@votetorrent/vote-core'
 
 // ---------------------------------------------------------------------------
 // Real-bytes fixture (mirrors ios-association-ceremony.spec.ts exactly)
@@ -329,6 +330,69 @@ describe('processPendingAssociationRequests — the D-05 automatic authority-sid
     expect(second.associated).to.equal(1)
     const decided = await s.auth.ctx.db.prepare('select Status from Registration.AssociationRequest where Id = :id').get({ id: requestIds[0]! })
     expect(decided?.Status).to.equal('a')
+  })
+
+  it('leg 2 signs TWO batches for a whole pass: three answers from three registrants plus one failed attestation cost two officer signatures', async () => {
+    const s = await setup()
+    const registrationEngine = new RegistrationEngine(s.auth.ctx)
+    const ids: Array<{ requestId: string, device: TestKeyPair, registrantId: string }> = []
+    for (let i = 0; i < 4; i++) {
+      const registrantId = `arp-batch-${i}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+      await registrationEngine.createRegistrant(
+        { id: registrantId, authorityId: s.auth.authority.id, privateCid: 'arp-private-cid-placeholder', expiration: toIsoZDatetime(Date.now() + 365 * 86_400_000) },
+        s.officerSign
+      )
+      const device = randomTestKeyPair()
+      ids.push({ requestId: await submitDeviceRequest(s, device, { registrantId }), device, registrantId })
+    }
+    await driveOnce(s)
+    for (const [i, { requestId, device }] of ids.entries()) {
+      // The last answer's Android platform nonce does not answer its challenge: a verification failure.
+      await stageAnswer(s, requestId, device, i < 3
+        ? makeDeviceAttestation()
+        : makeDeviceAttestation({ platformDetails: { type: 'Android', safetyNetAttestation: 'x', keystorePublicKey: 'y', nonce: 'not-the-issued-nonce' } }))
+    }
+
+    let officerSignatures = 0
+    const countingSign = async (digest: Uint8Array): Promise<Signature> => {
+      officerSignatures += 1
+      return await s.officerSign(digest)
+    }
+    const result = await s.engine.processPendingAssociationRequests(s.auth.authority.id, countingSign, s.transport)
+    expect(result).to.include({ associated: 3, rejected: 1 })
+    // Five signatures per approved answer and one per rejection used to be sixteen prompts.
+    expect(officerSignatures, 'row-level batch + commit batch').to.equal(2)
+    for (const [i, { requestId, device, registrantId }] of ids.entries()) {
+      const row = await s.auth.ctx.db.prepare('select Status, RejectionReason from Registration.AssociationRequest where Id = :id').get({ id: requestId })
+      expect(row?.Status, `request ${i}`).to.equal(i < 3 ? 'a' : 'r')
+      if (i === 3) expect(row?.RejectionReason).to.equal('attestation-verification-failed')
+      const association = await s.engine.getAssociation(registrantId, device.publicHex)
+      expect(association !== undefined, `association ${i}`).to.equal(i < 3)
+    }
+    // Every consumed challenge is gone; the failed one stays for the device to retry.
+    expect(await countRows(s.auth.ctx, 'AssociationPrivate')).to.equal(3)
+  })
+
+  it('leg 2 decides two answers for ONE registrant in one pass as before: the first associates, the second is refused as the registrant already has a device', async () => {
+    const s = await setup()
+    const first = randomTestKeyPair()
+    const second = randomTestKeyPair()
+    const firstId = await submitDeviceRequest(s, first)
+    const secondId = await submitDeviceRequest(s, second)
+    await driveOnce(s)
+    await stageAnswer(s, firstId, first, makeDeviceAttestation())
+    await stageAnswer(s, secondId, second, makeDeviceAttestation())
+
+    const result = await driveOnce(s)
+    expect(result).to.include({ associated: 1, rejected: 1 })
+    const statuses = new Map<string, unknown>()
+    for (const id of [firstId, secondId]) {
+      const row = await s.auth.ctx.db.prepare('select Status, RejectionReason from Registration.AssociationRequest where Id = :id').get({ id })
+      statuses.set(row?.Status as string, row?.RejectionReason)
+    }
+    expect([...statuses.keys()].sort()).to.deep.equal(['a', 'r'])
+    expect(statuses.get('r')).to.equal(REGISTRANT_HAS_ACTIVE_DEVICE_REASON)
+    expect(await countRows(s.auth.ctx, 'Association')).to.equal(1)
   })
 
   it("leg 2: builds an AssociateInit from the row + staged answer, calls associate(), writes 'c' -> 'a', and publishes an 'a' notice", async () => {
