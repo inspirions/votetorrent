@@ -47,6 +47,18 @@ export const WORKFLOW_LEGS: readonly ElectionLeg[] = Object.freeze([
   leg('w10-coverage', coverageBody)
 ])
 
+/** `vt run continuity`: only what w7-continuity reads (the network, the voters, the admin change), then
+ * w7. The same topology as workflows; for timing the continuity flow without the 11-minute release leg. */
+export const CONTINUITY_LEGS: readonly ElectionLeg[] = Object.freeze([
+  byName('network'),
+  byName('h6-election'),
+  byName('h7-accept'),
+  byName('h8-dkg'),
+  byName('h9-voters'),
+  leg('w1-admin', adminBody),
+  leg('w7-continuity', continuityBody)
+])
+
 /** `vt run cohort63`: the network, then the sereus#63 re-measure (control writes with one member frozen). */
 export const COHORT63_LEGS: readonly ElectionLeg[] = Object.freeze([
   byName('network'),
