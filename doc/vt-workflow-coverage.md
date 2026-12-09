@@ -281,6 +281,7 @@ Extract:
 | officer | `bridge-sync` | One REST sync pass |
 | officer | `bridge-fs-sync` | One drop-folder sync pass (`--dir`): registration and association, route `filesystem` (added 2026-12-09, feat/bridge-importers) |
 | officer | `bridge-fs-unpack` | Writes a phone officer's decision bundle (`--file`) into the drop folder; refuses another authority's bundle (added 2026-12-09) |
+| officer | `bridge-fs-export` | Writes the drop-folder decisions as a new 0600 bundle file into `--out`, the phone's Share decisions from the CLI (added 2026-12-09) |
 | officer | `network-stats`, `transparency-stats` | Reads |
 | voter | `receipt` | Read the vote receipt through the shared `createVoteReceiptReader` |
 | voter | `eligibility` | `evaluateVoteEligibility` without casting |
@@ -288,7 +289,7 @@ Extract:
 Scenario:
 
 - A loopback spec runs a local stub HTTP bridge (127.0.0.1, ephemeral port) for `bridge-sync`.
-- `vt run workflows` w8-bridge (2026-12-09): `bridge-fs-sync` over an empty drop folder (D21-D22), then `bridge-fs-unpack` of a one-decision bundle, again as a no-op, and another authority's bundle refused (D23-D27). Without these calls w10-coverage would report both verbs missing.
+- `vt run workflows` w8-bridge (2026-12-09): `bridge-fs-sync` over an empty drop folder (D21-D22); `bridge-fs-export` of the empty folder, whose bundle is the rig's only source of the full authority id (D23-D25); a registration request staged in the folder, imported, refused, and the refusal posted back to the folder (D26-D30); the refusal exported and unpacked into a second folder, again as a no-op, and another authority's bundle refused (D31-D37). Without these calls w10-coverage would report the three verbs missing. The first version of this leg wrote its own bundle with the rig's 8-character authority id, so the unpack verb correctly refused it as another authority's (rig run 2026-12-09); the export verb was added so the rig works from a real bundle.
 - `vt run election --instruments` gains a receipt read for each voter.
 - Paired-browser revoke is proven against a headless pair through `dashboard-code`.
 

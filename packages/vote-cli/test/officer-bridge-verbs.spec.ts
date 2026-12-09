@@ -1,4 +1,4 @@
-// The drop-folder bridge verbs (`bridge-fs-sync`, `bridge-fs-unpack`) and `bridge-sync`'s argument
+// The drop-folder bridge verbs (`bridge-fs-sync`, `bridge-fs-unpack`, `bridge-fs-export`) and `bridge-sync`'s argument
 // allowlist, over fake engines and a real temporary bridge root. The engines are fakes: the
 // end-to-end behaviour against the real engine is `packages/workflows/test/authority/
 // bridge-importers-e2e.spec.ts`. Here: the argument refusals, the unattended (no token) signer that
@@ -6,12 +6,12 @@
 
 import { expect } from 'chai'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FilesystemAssociationTransport, FilesystemRegistrationTransport, formatDecisionBundle } from '@votetorrent/vote-engine/filesystem-bridge'
+import { FilesystemAssociationTransport, FilesystemRegistrationTransport, formatDecisionBundle, parseDecisionBundle } from '@votetorrent/vote-engine/filesystem-bridge'
 import type { IntakeDeps } from '../src/verbs/officer/intake-deps.js'
-import { OFFICER_BRIDGE_VERBS, runBridgeFsSync, runBridgeFsUnpack, runBridgeSync } from '../src/verbs/officer/bridge-verbs.js'
+import { OFFICER_BRIDGE_VERBS, runBridgeFsExport, runBridgeFsSync, runBridgeFsUnpack, runBridgeSync } from '../src/verbs/officer/bridge-verbs.js'
 import { OFFICER_VERB_ENTRIES } from '../src/verbs/officer/registry.js'
 import { PRODUCTION_PARTY_ID } from '../src/attestation/marker.js'
 
@@ -60,7 +60,7 @@ function makeDeps(w: World, partyId = PARTY): IntakeDeps {
       }
       return { challengesIssued, associated: 0, rejected: 0 }
     },
-    listRequestIdsByRoute: async () => []
+    listRequestIdsByRoute: async (_a: string, route: string) => [...w.association].filter(([, r]) => r.route === route).map(([id]) => id)
   }
   const engines: Record<string, unknown> = { registration, association, intake: { readIntakePolicy: async () => ({ restBridgeUrl: null }) } }
   return {
@@ -89,7 +89,7 @@ async function refused(p: Promise<unknown>): Promise<Coded> {
   throw new Error('expected a refusal')
 }
 
-describe('officer bridge verbs: bridge-fs-sync, bridge-fs-unpack', function () {
+describe('officer bridge verbs: bridge-fs-sync, bridge-fs-unpack, bridge-fs-export', function () {
   this.timeout(30_000)
   const dirs: string[] = []
   const tmp = (): string => {
@@ -100,9 +100,9 @@ describe('officer bridge verbs: bridge-fs-sync, bridge-fs-unpack', function () {
   after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) })
   const I = { network: HASH, authority: AID8 }
 
-  it('B1 the two new verbs are registered beside bridge-sync', () => {
-    expect(Object.keys(OFFICER_BRIDGE_VERBS)).to.deep.equal(['bridge-config', 'set-bridge-url', 'bridge-sync', 'bridge-fs-sync', 'bridge-fs-unpack'])
-    expect(OFFICER_VERB_ENTRIES).to.include.keys('bridge-fs-sync', 'bridge-fs-unpack')
+  it('B1 the three drop-folder verbs are registered beside bridge-sync', () => {
+    expect(Object.keys(OFFICER_BRIDGE_VERBS)).to.deep.equal(['bridge-config', 'set-bridge-url', 'bridge-sync', 'bridge-fs-sync', 'bridge-fs-unpack', 'bridge-fs-export'])
+    expect(OFFICER_VERB_ENTRIES).to.include.keys('bridge-fs-sync', 'bridge-fs-unpack', 'bridge-fs-export')
   })
 
   it('B2 argument refusals before any engine call: bad-arg, production-party, dir-required, dir-not-absolute, dir-missing', async () => {
@@ -171,5 +171,48 @@ describe('officer bridge verbs: bridge-fs-sync, bridge-fs-unpack', function () {
       expect((await refused(runBridgeFsUnpack(makeDeps(w), { ...I, dir: root, ...extra }))).code, code).to.equal(code)
     }
     expect(readdirSync(join(root, 'registration', 'decisions'))).to.have.length(1)
+  })
+
+  it('B5 bridge-fs-export writes the drop-folder decisions as a new 0600 bundle the unpack verb accepts; the reply never carries the authority id', async () => {
+    const w = world()
+    const out = tmp()
+    const at = new Date().toISOString()
+    w.registration.set('reg-a', { status: 'a', route: 'filesystem', decidedAt: at })
+    w.registration.set('reg-p', { status: 'p', route: 'filesystem' })
+    w.registration.set('reg-rest', { status: 'a', route: 'rest', decidedAt: at })
+    w.association.set('assoc-c', { status: 'c', route: 'filesystem', challengeNonce: 'n-1', receivedAt: at })
+
+    const r = await runBridgeFsExport(makeDeps(w), { ...I, out })
+    expect(Object.keys(r).sort()).to.deep.equal(['association', 'file', 'ms', 'registration'])
+    expect(r).to.include({ registration: 1, association: 1 })
+    expect(JSON.stringify(r)).to.not.include(AUTH)
+    const file = r.file as string
+    expect(statSync(file).mode & 0o777).to.equal(0o600)
+    const bundle = parseDecisionBundle(readFileSync(file, 'utf8'))
+    expect(bundle.authorityId).to.equal(AUTH)
+    expect(bundle.registration.map((d) => [d.requestId, d.status])).to.deep.equal([['reg-a', 'a']])
+    expect(bundle.association.map((d) => [d.requestId, d.status, d.challengeNonce])).to.deep.equal([['assoc-c', 'c', 'n-1']])
+
+    // The bundle round-trips through the unpack verb into a drop folder.
+    const root = tmp()
+    expect(await runBridgeFsUnpack(makeDeps(w), { ...I, dir: root, file })).to.include({ written: 2, alreadyPresent: 0 })
+
+    // Refusals: argument shape before any engine call, and never an overwrite.
+    const calls = w.calls.length
+    expect((await refused(runBridgeFsExport(makeDeps(w), { ...I }))).code).to.equal('out-required')
+    expect((await refused(runBridgeFsExport(makeDeps(w), { ...I, out: 'relative/out' }))).code).to.equal('out-not-absolute')
+    expect((await refused(runBridgeFsExport(makeDeps(w), { ...I, out: join(out, 'nope') }))).code).to.equal('out-missing')
+    expect((await refused(runBridgeFsExport(makeDeps(w), { ...I, out, dir: out }))).code).to.equal('bad-arg')
+    expect(w.calls.length).to.equal(calls)
+    // A second export in the same second names the same file: it is refused, never overwritten.
+    const text = readFileSync(file, 'utf8')
+    w.registration.set('reg-b', { status: 'r', route: 'filesystem', decidedAt: at })
+    try {
+      const r2 = await runBridgeFsExport(makeDeps(w), { ...I, out })
+      expect(r2.file).to.not.equal(file)
+    } catch (err) {
+      expect((err as Coded).code).to.equal('file-exists')
+    }
+    expect(readFileSync(file, 'utf8')).to.equal(text)
   })
 })

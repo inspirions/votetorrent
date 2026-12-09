@@ -164,6 +164,7 @@ export const CLI01_VERB_INVENTORY: readonly InventoryEntry[] = Object.freeze([
   entry('Run one REST bridge sync pass', 'officer', 'bridge-sync', 'not-in-run'),
   entry('Run one drop-folder bridge sync pass', 'officer', 'bridge-fs-sync', 'not-in-run'),
   entry("Unpack a phone officer's decision bundle into a drop folder", 'officer', 'bridge-fs-unpack', 'not-in-run'),
+  entry('Export the drop-folder decisions as a bundle file', 'officer', 'bridge-fs-export', 'not-in-run'),
   // voter, receipt and eligibility (scenario: vt run dashboard)
   entry('Reveal the saved vote receipt into a 0600 `--out-file`', 'voter', 'receipt', 'not-in-run'),
   entry('Read whether this voter may vote now', 'voter', 'eligibility', 'not-in-run'),
@@ -194,7 +195,7 @@ export const SCENARIO_VERBS: Readonly<Record<string, readonly string[]>> = Objec
   election: Object.freeze(['elections', 'revise-election', 'withdraw-ballot', 'registration-policy', 'set-registration-field', 'remove-registration-field', 'use-default-registration-fields', 'set-disclosure-policy', 'remove-disclosure-policy', 'set-attestation-policy', 'remove-attestation-policy']),
   continuity: Object.freeze(['registrants', 'registrant', 'access-history', 'set-registrant-status', 'associations', 'remove-association', 'attestation-challenges', 'remove-attestation-challenge', 'reassociations', 'reassociation-review', 'approve-reassociation', 'reject-reassociation']),
   keys: Object.freeze(['user', 'add-key', 'revoke-key', 'revise-user', 'replace-signing-key', 'renew-intake-key', 'export-founding-bundle', 'inspect-founding-bundle', 'import-founding-bundle']),
-  dashboard: Object.freeze(['paired-browsers', 'revoke-browser', 'network-stats', 'transparency-stats', 'owners', 'owner-key', 'add-owner', 'remove-owner', 'sync-status', 'bridge-config', 'set-bridge-url', 'bridge-sync', 'bridge-fs-sync', 'bridge-fs-unpack']),
+  dashboard: Object.freeze(['paired-browsers', 'revoke-browser', 'network-stats', 'transparency-stats', 'owners', 'owner-key', 'add-owner', 'remove-owner', 'sync-status', 'bridge-config', 'set-bridge-url', 'bridge-sync', 'bridge-fs-sync', 'bridge-fs-unpack', 'bridge-fs-export']),
   reads: Object.freeze(['election', 'user-history', 'disclosure-preview', 'association-requests']),
   voterReads: Object.freeze(['election', 'timeline', 'keyholders', 'forget-networks']),
   keyholderStatus: Object.freeze(['decline', 'dkg-status']),

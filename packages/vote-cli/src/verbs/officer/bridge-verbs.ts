@@ -10,18 +10,23 @@
 //                     `association/` sub-folders): the same two passes, route 'filesystem'.
 //   `bridge-fs-unpack` writes a phone officer's decision bundle (`--file`) into `--dir` as the
 //                     transports' own decision files: `{ written, alreadyPresent }`.
+//   `bridge-fs-export` the phone's "Share decisions" from the CLI: every current decision on a request
+//                     that came in over the drop folder, as one bundle file written NEW into `--out`
+//                     (an existing directory), mode 0600: `{ file, registration, association }`. The
+//                     bundle carries the full authority id; the reply does not.
 //
 // Like `peer-sync`, the token is OPTIONAL on the two sync verbs: without one they import and post what
 // needs no signature, and each association step that must sign fails (`token-absent`) and is counted
 // in `signingRefused`.
 
-import { readFileSync, statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import {
   readRegistrationBridgeConfig,
   saveRegistrationBridgeUrl,
   createRestRegistrationSyncBinding,
   createFilesystemBridgeSyncBinding,
+  buildFilesystemDecisionExport,
   isSaveableBridgeUrl,
   type RestRegistrationTransportCtor
 } from '@votetorrent/workflows/authority'
@@ -97,18 +102,18 @@ export async function runBridgeSync(deps: IntakeDeps, args: Record<string, unkno
   })
 }
 
-/** `--dir`: an absolute path to an existing directory (the bridge root). */
-function requireBridgeDir(a: Record<string, string | boolean>): string {
-  const dir = a.dir
-  if (typeof dir !== 'string' || dir.length === 0) refuse('dir-required')
-  if (!isAbsolute(dir)) refuse('dir-not-absolute')
+/** `--dir` (or `--out`): an absolute path to an existing directory. */
+function requireBridgeDir(a: Record<string, string | boolean>, key: 'dir' | 'out' = 'dir'): string {
+  const dir = a[key]
+  if (typeof dir !== 'string' || dir.length === 0) refuse(`${key}-required`)
+  if (!isAbsolute(dir)) refuse(`${key}-not-absolute`)
   let isDir = false
   try {
     isDir = statSync(dir).isDirectory()
   } catch {
     isDir = false
   }
-  if (!isDir) refuse('dir-missing')
+  if (!isDir) refuse(`${key}-missing`)
   return dir
 }
 
@@ -160,10 +165,28 @@ export async function runBridgeFsUnpack(deps: IntakeDeps, args: Record<string, u
   return { written: r.written, alreadyPresent: r.alreadyPresent, ms: elapsedMs(t0) }
 }
 
+export async function runBridgeFsExport(deps: IntakeDeps, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const t0 = startedNow()
+  const a = base(deps, args, ['out'])
+  const out = requireBridgeDir(a, 'out')
+  const net = await deps.open()
+  const r = await buildFilesystemDecisionExport({ getEngine: deps.getEngine }, net.authorityId)
+  const file = join(out, r.fileName)
+  try {
+    // 'wx': never overwrite a bundle already shared from this folder.
+    writeFileSync(file, r.text, { mode: 0o600, flag: 'wx' })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') refuse('file-exists')
+    throw err
+  }
+  return { file, registration: r.registrationCount, association: r.associationCount, ms: elapsedMs(t0) }
+}
+
 export const OFFICER_BRIDGE_VERBS = Object.freeze({
   'bridge-config': bindIntakeVerb(runBridgeConfig),
   'set-bridge-url': bindIntakeVerb(runSetBridgeUrl),
   'bridge-sync': bindIntakeVerb(runBridgeSync),
   'bridge-fs-sync': bindIntakeVerb(runBridgeFsSync),
-  'bridge-fs-unpack': bindIntakeVerb(runBridgeFsUnpack)
+  'bridge-fs-unpack': bindIntakeVerb(runBridgeFsUnpack),
+  'bridge-fs-export': bindIntakeVerb(runBridgeFsExport)
 })

@@ -5,9 +5,12 @@
 // (`wfCall` refuses anything else), approval-class calls get the label's token file, and everything a
 // verb hands over travels as a 0600 file under <state>/secrets, registered with the run's secret scan.
 
-import { generateKeyPairSync } from 'node:crypto'
+import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { bytesToHex } from '@noble/curves/utils.js'
+import { FilesystemRegistrationTransport, computeRegistrationRequestDigest, parseDecisionBundle } from '@votetorrent/vote-engine/filesystem-bridge'
 import { KEYHOLDER_VERB_ENTRIES } from '../../verbs/keyholder/registry.js'
 import { OFFICER_VERB_ENTRIES } from '../../verbs/officer/registry.js'
 import { VOTER_VERB_ENTRIES } from '../../verbs/voter/registry.js'
@@ -365,29 +368,63 @@ export const bridgeBody: ElectionLegBody = async (L, ctx) => {
   const sync = await wfCall(ctx, 'officer', 'bridge-sync', I, { timeoutMs: 120_000 })
   L.need('dash-bridge', 'D20', 'bridge-sync fails cleanly with no bridge listening', !sync.ok)
 
-  // Drop-folder bridge: a sync over an empty folder, then a phone officer's decision bundle
-  // unpacked into it (once, then again as a no-op), and a bundle for another authority refused.
+  // Drop-folder bridge, the phone officer's round trip from the CLI: a sync over an empty folder; an
+  // export (the bundle file is the only place the full authority id leaves the daemon); a registration
+  // request staged in the folder by a registrar, imported, refused, and its decision posted back to
+  // the folder; then the decision exported as a bundle and unpacked into a second (the registrar's)
+  // folder, once and then again as a no-op; and a bundle for another authority refused.
   const root = ctx.secretPath('bridge-fs')
-  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const share = ctx.secretPath('bridge-fs-share')
+  const registrar = ctx.secretPath('bridge-fs-registrar')
+  for (const d of [root, share, registrar]) mkdirSync(d, { recursive: true, mode: 0o700 })
   const fs0 = ok(L, 'dash-bridge-fs', 'D21', 'bridge-fs-sync runs over an empty drop folder', await wfCall(ctx, 'officer', 'bridge-fs-sync', { ...I, dir: root }, { timeoutMs: 120_000 }))
   L.need('dash-bridge-fs', 'D22', 'an empty drop folder imports nothing', fs0.imported === 0 && fs0.errors === 0, { imported: fs0.imported, errors: fs0.errors })
-  const bundle = (authorityId: string): string => JSON.stringify({
+  const e0 = ok(L, 'dash-bridge-fs', 'D23', 'bridge-fs-export writes a bundle file', await wfCall(ctx, 'officer', 'bridge-fs-export', { ...I, out: share }))
+  L.need('dash-bridge-fs', 'D24', 'nothing came in over the folder, so it holds no decisions', e0.registration === 0 && e0.association === 0, { registration: e0.registration, association: e0.association })
+  let authorityId = ''
+  try { authorityId = parseDecisionBundle(readFileSync(stringOf(e0.file), 'utf8')).authorityId } catch { /* D25 reports it */ }
+  L.need('dash-bridge-fs', 'D25', 'the exported bundle names this authority', authorityId.length > 8)
+
+  const requesterKey = secp256k1.utils.randomSecretKey()
+  const requester = bytesToHex(secp256k1.getPublicKey(requesterKey, true))
+  const expiration = new Date(Date.now() + 365 * 86_400_000).toISOString()
+  const requestId = randomUUID()
+  const staging = new FilesystemRegistrationTransport({
+    rootDir: join(root, 'registration'),
+    computeDigest: async (init, key) => Uint8Array.from(Buffer.from(computeRegistrationRequestDigest(init, key), 'base64url'))
+  })
+  await staging.submitRequest(
+    { id: requestId, authorityId, payload: { registrant: { id: randomUUID(), authorityId, expiration }, private: { expiration, details: [] } }, submittedAt: new Date().toISOString() },
+    requester,
+    async (digest) => ({ signature: bytesToHex(secp256k1.sign(digest, requesterKey, { lowS: true, prehash: true })), signerKey: requester, signerUserId: '' })
+  )
+  const fs1 = ok(L, 'dash-bridge-fs', 'D26', 'bridge-fs-sync reads the staged request', await wfCall(ctx, 'officer', 'bridge-fs-sync', { ...I, dir: root }, { timeoutMs: 120_000 }))
+  L.need('dash-bridge-fs', 'D27', 'the staged request was imported', fs1.imported === 1 && fs1.errors === 0, { imported: fs1.imported, errors: fs1.errors })
+  const reasonFile = ctx.secretPath('bridge-fs-reason.txt')
+  writeFileSync(reasonFile, 'workflow run: drop-folder round trip\n', { flag: 'wx', mode: 0o600 })
+  ctx.registerSecretFile(reasonFile)
+  ok(L, 'dash-bridge-fs', 'D28', 'the officer refused the imported request', await wfCall(ctx, 'officer', 'refuse', { ...I, request: requestId, checklist: 'id', reasonFile }, { approval: true, timeoutMs: 120_000 }))
+  ok(L, 'dash-bridge-fs', 'D29', 'bridge-fs-sync runs after the decision', await wfCall(ctx, 'officer', 'bridge-fs-sync', { ...I, dir: root }, { timeoutMs: 120_000 }))
+  const posted = (await staging.pollDecisions()).map((n) => `${n.requestId === requestId ? 'staged' : 'other'}:${n.status}`)
+  L.need('dash-bridge-fs', 'D30', 'the refusal was posted back to the drop folder', posted.length === 1 && posted[0] === 'staged:r', { posted })
+
+  const e1 = ok(L, 'dash-bridge-fs', 'D31', 'bridge-fs-export writes the decision bundle', await wfCall(ctx, 'officer', 'bridge-fs-export', { ...I, out: registrar }))
+  L.need('dash-bridge-fs', 'D32', 'the bundle holds the one refusal', e1.registration === 1 && e1.association === 0, { registration: e1.registration, association: e1.association })
+  const own = stringOf(e1.file)
+  const u1 = ok(L, 'dash-bridge-fs', 'D33', 'bridge-fs-unpack writes the bundle into the registrar folder', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: registrar, file: own }))
+  L.need('dash-bridge-fs', 'D34', 'one decision was written', u1.written === 1 && u1.alreadyPresent === 0, { written: u1.written, alreadyPresent: u1.alreadyPresent })
+  const u2 = ok(L, 'dash-bridge-fs', 'D35', 'unpacking the same bundle again succeeds', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: registrar, file: own }))
+  L.need('dash-bridge-fs', 'D36', 'the second unpack writes nothing', u2.written === 0 && u2.alreadyPresent === 1, { written: u2.written, alreadyPresent: u2.alreadyPresent })
+  const other = join(share, 'other-bundle.json')
+  writeFileSync(other, JSON.stringify({
     version: 1,
     kind: 'votetorrent-bridge-decisions',
-    authorityId,
+    authorityId: 'another-authority',
     exportedAt: new Date().toISOString(),
     registration: [{ requestId: 'wf-bridge-request-1', status: 'r', decidedAt: new Date().toISOString(), reason: 'workflow run' }],
     association: []
-  })
-  const own = join(root, 'own-bundle.json')
-  writeFileSync(own, bundle(ctx.shared.authorityId), { mode: 0o600 })
-  const u1 = ok(L, 'dash-bridge-fs', 'D23', 'bridge-fs-unpack writes the bundle into the drop folder', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: own }))
-  L.need('dash-bridge-fs', 'D24', 'one decision was written', u1.written === 1 && u1.alreadyPresent === 0, { written: u1.written, alreadyPresent: u1.alreadyPresent })
-  const u2 = ok(L, 'dash-bridge-fs', 'D25', 'unpacking the same bundle again succeeds', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: own }))
-  L.need('dash-bridge-fs', 'D26', 'the second unpack writes nothing', u2.written === 0 && u2.alreadyPresent === 1, { written: u2.written, alreadyPresent: u2.alreadyPresent })
-  const other = join(root, 'other-bundle.json')
-  writeFileSync(other, bundle('another-authority'), { mode: 0o600 })
-  refused(L, 'dash-bridge-fs', 'D27', 'a bundle for another authority is refused', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: other }), 'bundle-other-authority')
+  }), { mode: 0o600 })
+  refused(L, 'dash-bridge-fs', 'D37', 'a bundle for another authority is refused', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: registrar, file: other }), 'bundle-other-authority')
 }
 
 // ---------------------------------------------------------------------------------------------

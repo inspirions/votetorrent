@@ -17,6 +17,8 @@ import { BRIDGE_ASSOCIATION_DIR, BRIDGE_REGISTRATION_DIR, parseDecisionBundle } 
 export { FilesystemRegistrationTransport } from '../registration/transport/filesystem-registration-transport.js'
 export type { DecisionDocument, StagedRequest, StagedRequestDocument, IRegistrationRequestIntake } from '../registration/transport/filesystem-registration-transport.js'
 export { FilesystemAssociationTransport } from '../association/transport/filesystem-association-transport.js'
+export { computeRegistrationRequestDigest } from '../registration/transport/registration-request-digest.js'
+export { computeAssociationRequestDigest, computeAssociationAttestationDigest } from '../association/transport/association-request-digest.js'
 export type {
   AssociationDecisionDocument,
   IAssociationRequestIntake,

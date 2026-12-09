@@ -135,6 +135,7 @@ Rules:
 | officer | `bridge-sync` | Run one REST bridge sync pass (registration, then association when a token is given) |
 | officer | `bridge-fs-sync` | Run one drop-folder bridge sync pass over `--dir` |
 | officer | `bridge-fs-unpack` | Unpack a phone officer's decision bundle (`--file`) into `--dir` |
+| officer | `bridge-fs-export` | Write the drop-folder decisions as a new 0600 bundle file into `--out` (the phone's Share decisions) |
 | officer | `election` | Read one election: details, ballots and confirmation states |
 | officer | `user-history` | Read this officer's user event history |
 | officer | `disclosure-preview` | Preview a registrant's disclosure to an audience (values to a 0600 `--out-file`) |
