@@ -67,6 +67,19 @@ describe('registration auto-intake runner', () => {
 		expect(trace.mock.calls.flat().join(' ')).not.toMatch(/strand|a-enabled/);
 	});
 
+	it('R3b a failure the network caused says so in fixed words, never the error text', async () => {
+		const trace = jest.fn();
+		const intake = jest
+			.fn()
+			.mockRejectedValueOnce(new Error('Block blk-SECRET is unavailable (cohort-unreachable)'))
+			.mockRejectedValueOnce(new Error('read of a-enabled timed out after 30000 ms', { cause: new Error('Missing block blk-SECRET') }));
+		const { d } = deps({ resolveIntake: () => intake, trace });
+		await createAutoIntakeRunner(d).request();
+		expect(trace).toHaveBeenCalledWith('[auto-intake] pass failed (peer:cohort-unreachable)');
+		expect(trace).toHaveBeenCalledWith('[auto-intake] pass failed (Error/timeout<-Error/missing-block)');
+		expect(trace.mock.calls.flat().join(' ')).not.toMatch(/SECRET|a-enabled|30000/);
+	});
+
 	it('R4 with no peer binding attached a pass reads nothing', async () => {
 		const { d } = deps({ resolveIntake: () => undefined });
 		await createAutoIntakeRunner(d).request();

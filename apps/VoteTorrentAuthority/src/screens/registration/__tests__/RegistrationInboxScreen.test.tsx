@@ -702,6 +702,30 @@ describe("RegistrationInboxScreen — D-03/D-09/D-12 (48-18)", () => {
 		expect("status" in filter).toBe(false);
 	});
 
+	it("an older read that finishes last never replaces the newer list (the Pending read over All)", async () => {
+		const listSpy = jest.spyOn(mockRegistrationEngine, "listRegistrationRequests");
+		const tr = await renderScreen();
+
+		// A Pending re-read (focus, or a strand change) that hangs on a slow network...
+		let releasePending!: () => void;
+		listSpy.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					releasePending = () => resolve({ rows: [], total: 0 });
+				}),
+		);
+		await renderer.act(async () => mockTriggerFocus());
+		await flushTicks(4);
+		// ...then the officer taps All, and that read finishes first.
+		await press(tr, "registration-inbox-filter-status-all");
+		const allIds = rowIds(tr);
+		expect(allIds.length).toBeGreaterThan(0);
+
+		await renderer.act(async () => releasePending());
+		await flushTicks(6);
+		expect(rowIds(tr)).toEqual(allIds);
+	});
+
 	it("issuer ANDs with status", async () => {
 		const listSpy = jest.spyOn(mockRegistrationEngine, "listRegistrationRequests");
 		const tr = await renderScreen();

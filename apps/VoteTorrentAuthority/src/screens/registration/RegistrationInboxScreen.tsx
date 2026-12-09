@@ -10,6 +10,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { errorCopy } from "../../utils/errorCopy";
+import { diagnosticTrace } from "../../utils/diagnosticTrace";
+import { diagnosticErrorToken } from "../../utils/diagnosticErrorToken";
 import FontAwesome6 from "react-native-vector-icons/FontAwesome6";
 import { ThemedText } from "../../components/ThemedText";
 import { ChipButton } from "../../components/ChipButton";
@@ -153,6 +155,13 @@ export default function RegistrationInboxScreen() {
 		};
 	}, []);
 
+	// Only the newest first-page read may set the list. Reads overlap (focus, a filter chip, every
+	// strand change) and on a phone a read can take seconds, so an older read finishing last used to
+	// overwrite a newer one: a Pending read's "Showing 0 of 0" landed over the All list the officer had
+	// just asked for (phone run 9 Dec 2026). A `loadMore` started before a newer first page is dropped
+	// the same way.
+	const loadSeqRef = useRef(0);
+
 	const buildFilter = useCallback((): RegistrationRequestListFilter => {
 		// authorityId is ALWAYS supplied — an omitted authorityId is a
 		// whole-database read the screen must never trigger.
@@ -164,6 +173,12 @@ export default function RegistrationInboxScreen() {
 	}, [authorityId, statusFilter, issuerFilter, appliedName]);
 
 	const loadFirstPage = useCallback(async () => {
+		const seq = ++loadSeqRef.current;
+		const isStale = () => {
+			if (seq === loadSeqRef.current) return false;
+			diagnosticTrace("[registration-inbox] older list read dropped");
+			return true;
+		};
 		setLoadingInitial(true);
 		setErrorMessage("");
 		try {
@@ -175,7 +190,7 @@ export default function RegistrationInboxScreen() {
 			const result = await engine.listRegistrationRequests(buildFilter(), {
 				pageSize: REGISTRATION_REQUESTS_PAGE_SIZE,
 			});
-			if (unmountedRef.current) return;
+			if (unmountedRef.current || isStale()) return;
 			setRows(result.rows);
 			setNextCursor(result.nextCursor);
 			// `result.total` being undefined here means the count query failed
@@ -186,10 +201,13 @@ export default function RegistrationInboxScreen() {
 		} catch (err) {
 			// The caught error's message is rendered as-is; the filter object,
 			// the officer's typed search term, and any row value are NEVER
-			// interpolated into it and never passed to any logging call.
-			if (!unmountedRef.current) setErrorMessage(errorCopy(err, t, "read", { log: false }));
+			// interpolated into it and never passed to any logging call: the diagnostic line carries a
+			// closed token only.
+			if (unmountedRef.current || isStale()) return;
+			diagnosticTrace(`[registration-inbox] list read failed (${diagnosticErrorToken(err)})`);
+			setErrorMessage(errorCopy(err, t, "read", { log: false }));
 		} finally {
-			if (!unmountedRef.current) setLoadingInitial(false);
+			if (!unmountedRef.current && seq === loadSeqRef.current) setLoadingInitial(false);
 		}
 	}, [getEngine, buildFilter]);
 
@@ -228,13 +246,14 @@ export default function RegistrationInboxScreen() {
 			const engine = await getEngine<IRegistrationEngine>("registration");
 			const result = await engine.getRegistrationTransparencyStats(authorityId);
 			if (!unmountedRef.current) setStats(result);
-		} catch {
+		} catch (err) {
 			// A stats failure must NOT set errorMessage and must not block the
 			// list: leave `stats` as `undefined` and let TransparencyStatsCard
 			// render its own zero/unknown branches. Displacing a real list-load
 			// error with a stats error would cost the officer the message that
 			// actually matters. Swallowed silently in the same deliberate way
-			// 48-08 swallows a failed count — never console.*'d.
+			// 48-08 swallows a failed count. One diagnostic line, a closed token only.
+			diagnosticTrace(`[registration-inbox] stats read failed (${diagnosticErrorToken(err)})`);
 		}
 	}, [getEngine, authorityId]);
 
@@ -281,6 +300,7 @@ export default function RegistrationInboxScreen() {
 
 	async function loadMore() {
 		if (loadingMore || nextCursor === undefined) return;
+		const seq = loadSeqRef.current;
 		setLoadingMore(true);
 		try {
 			const engine = await getEngine<IRegistrationEngine>("registration");
@@ -288,7 +308,8 @@ export default function RegistrationInboxScreen() {
 				cursor: nextCursor,
 				pageSize: REGISTRATION_REQUESTS_PAGE_SIZE,
 			});
-			if (unmountedRef.current) return;
+			// A newer first page replaced the list this page continues: drop it.
+			if (unmountedRef.current || seq !== loadSeqRef.current) return;
 			// 48-08 handoff: an unresolvable cursor returns an EMPTY PAGE, never
 			// page 1 — so an empty result.rows here is a normal terminal state
 			// and must not be rendered as an error.
@@ -298,7 +319,9 @@ export default function RegistrationInboxScreen() {
 			// returns `total: undefined` (48-08's contract), so assigning it
 			// would blank a perfectly good count on the second page.
 		} catch (err) {
-			if (!unmountedRef.current) setErrorMessage(errorCopy(err, t, "read", { log: false }));
+			if (unmountedRef.current || seq !== loadSeqRef.current) return;
+			diagnosticTrace(`[registration-inbox] next page read failed (${diagnosticErrorToken(err)})`);
+			setErrorMessage(errorCopy(err, t, "read", { log: false }));
 		} finally {
 			if (!unmountedRef.current) setLoadingMore(false);
 		}

@@ -83,6 +83,8 @@ export class NetworksEngine implements INetworksEngine {
 	// Lifetime is bound to this NetworksEngine instance (AppProvider owns one).
 	// D-11: no eviction in v1.0 — revisit at the v2 persistence milestone.
 	private readonly contexts = new Map<string, EngineContext>();
+	/** Cache-miss opens in progress, by network hash (`openOnce`). */
+	private readonly opening = new Map<string, Promise<INetworkEngine>>();
 
 	constructor(
 		private readonly localStorage: LocalStorage,
@@ -1047,6 +1049,42 @@ export class NetworksEngine implements INetworksEngine {
 			return qNetworkEngine;
 		}
 
+		return this.openOnce(ref, user, storeAsRecent, getPeerCount);
+	}
+
+	/**
+	 * One cache-miss open per network at a time. Opens of the same network overlap (after a join, every
+	 * screen and engine that mounts asks for it), and each used to call the factory, so a phone attached
+	 * the same strand eight times in four seconds (phone run 9 Dec 2026). A second open waits for the
+	 * first and then takes the cache-hit path above, with its own user and peer count. If the first
+	 * failed, the waiter tries once itself, after it.
+	 */
+	private async openOnce(
+		ref: NetworkReference,
+		user: User | undefined,
+		storeAsRecent: boolean,
+		getPeerCount: (() => number) | undefined,
+	): Promise<INetworkEngine> {
+		const inFlight = this.opening.get(ref.hash);
+		if (inFlight) {
+			await inFlight.catch(() => undefined);
+			return this.open(ref, user, storeAsRecent, getPeerCount);
+		}
+		const attempt = this.openUncached(ref, user, storeAsRecent, getPeerCount);
+		this.opening.set(ref.hash, attempt);
+		try {
+			return await attempt;
+		} finally {
+			if (this.opening.get(ref.hash) === attempt) this.opening.delete(ref.hash);
+		}
+	}
+
+	private async openUncached(
+		ref: NetworkReference,
+		user: User | undefined,
+		storeAsRecent: boolean,
+		getPeerCount: (() => number) | undefined,
+	): Promise<INetworkEngine> {
 		// D-05: cache miss — re-attach ONLY if an initialized store already exists.
 		// open() MUST NOT route through createContext() (that path runs DDL and would
 		// silently fabricate a fresh empty DB for an unknown hash). Call the factory

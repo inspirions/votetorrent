@@ -12,6 +12,7 @@
  * One pass at a time: a request while a pass runs asks for exactly one more pass after it, so a burst of
  * arriving rows costs at most two passes. Pure: no React and no native import.
  */
+import { diagnosticErrorToken } from '../utils/diagnosticErrorToken';
 import type { OfficerAuthority } from './authority-presence';
 import type { OfficerIntakeKeyState } from '../screens/registration/officer-intake-key';
 import type { SyncBindingContext, TransportSyncReport } from '../screens/registration/bulk-import-sync-model';
@@ -23,7 +24,7 @@ export interface AutoIntakeDeps {
 	readIntakeKeyState: (authorityId: string) => Promise<OfficerIntakeKeyState>;
 	/** The peer binding's no-signing intake, or `undefined` while none is attached. */
 	resolveIntake: () => ((context: SyncBindingContext) => Promise<TransportSyncReport>) | undefined;
-	/** One diagnostic line per authority pass: counts and error class names only, never an id. */
+	/** One diagnostic line per authority pass: counts and closed error tokens only, never an id or error text. */
 	trace?: (line: string) => void;
 }
 
@@ -61,7 +62,7 @@ export function createAutoIntakeRunner(deps: AutoIntakeDeps): AutoIntakeRunner {
 					`[auto-intake] imported=${report.imported} pending=${report.pending} failed=${report.errorItemIds.length}`,
 				);
 			} catch (err) {
-				deps.trace?.(`[auto-intake] pass failed (${err instanceof Error ? err.name : 'unknown'})`);
+				deps.trace?.(`[auto-intake] pass failed (${diagnosticErrorToken(err)})`);
 			}
 		}
 	}
