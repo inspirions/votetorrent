@@ -86,6 +86,8 @@ import type {
   RegistrationRequestDecision,
   RegistrationRequestInit,
   RegistrationRequestIssuerType,
+  IntakeRoute,
+  IntakeSubmitOptions,
   RegistrationRequestListFilter,
   RegistrationRequestListPage,
   RegistrationRequestListResult,
@@ -2317,11 +2319,17 @@ export class RegistrationEngine implements IRegistrationEngine {
   async submitRegistrationRequest (
     init: RegistrationRequestInit,
     requesterKey: string,
-    signatureOrCallback: SignatureOrCallback
+    signatureOrCallback: SignatureOrCallback,
+    options?: IntakeSubmitOptions
   ): Promise<string> {
     this.requireCtx('submitRegistrationRequest')
     const ctx = this.ctx!
     try {
+      // The bridge that delivered this request (courier metadata, inside no digest).
+      const route = options?.route ?? null
+      if (route !== null && route !== 'rest' && route !== 'filesystem') {
+        throw new Error(`submitRegistrationRequest: unknown route ${JSON.stringify(route)}`)
+      }
       // A NEW allocator namespace, distinct from 'registration' above — shared
       // with registerBridgeKey below so a Tid is never reused across the
       // intake path and the registry path.
@@ -2420,10 +2428,10 @@ export class RegistrationEngine implements IRegistrationEngine {
       // No signing session exists at INSERT — signingNonce binds null.
       await ctx.db.exec(
         `insert into Registration.RegistrationRequest (
-          Id, AuthorityId, RequesterKey, IssuerType, BridgeId, Payload, PayloadCid, Status, SubmittedAt, ReceivedAt, RequesterSignature
+          Id, AuthorityId, RequesterKey, IssuerType, BridgeId, Payload, PayloadCid, Status, SubmittedAt, ReceivedAt, RequesterSignature, Route
         )
         with context SigningNonce = :signingNonce, Tid = ${tid}
-        values (:id, :rowAuthorityId, :requesterKey, :issuerType, :bridgeId, :payload, :payloadCid, :status, :submittedAt, :receivedAt, :requesterSignature)`,
+        values (:id, :rowAuthorityId, :requesterKey, :issuerType, :bridgeId, :payload, :payloadCid, :status, :submittedAt, :receivedAt, :requesterSignature, :route)`,
         {
           id: init.id,
           rowAuthorityId: init.authorityId,
@@ -2438,7 +2446,8 @@ export class RegistrationEngine implements IRegistrationEngine {
           submittedAt,
           receivedAt,
           requesterSignature: signature.signature,
-          signingNonce: null
+          signingNonce: null,
+          route
         }
       )
 
@@ -2765,7 +2774,7 @@ export class RegistrationEngine implements IRegistrationEngine {
         .prepare(
           `select R.Id, R.AuthorityId, R.RequesterKey, R.IssuerType, R.BridgeId, R.Payload, R.PayloadCid, R.Status,
                   R.SubmittedAt, R.ReceivedAt, R.DecidedAt, R.DecidingOfficerUserId, R.RejectionReason, R.VerificationCid,
-                  B.Label as BridgeLabel
+                  R.Route, B.Label as BridgeLabel
            from Registration.RegistrationRequest R left join Registration.RegistrationBridgeKey B on B.Id = R.BridgeId
            where R.Id = :requestId`
         )
@@ -2833,10 +2842,35 @@ export class RegistrationEngine implements IRegistrationEngine {
         verificationCid: verificationCidOut,
         verificationChecklist,
         registrantId,
+        ...(row.Route == null ? {} : { route: asText(row.Route, 'RegistrationRequest.Route') as IntakeRoute }),
         payloadAccess: payloadRead.access
       }
     } catch (err) {
       this.rethrow(err, 'getRegistrationRequest')
+    }
+  }
+
+  /**
+   * The ids of this authority's registration requests that one bridge delivered, oldest
+   * `ReceivedAt` first. The phone's filesystem export uses it to find which decisions to hand back
+   * (it has no folder listing to go by); the REST and CLI passes read their bridge's own listing.
+   */
+  async listRequestIdsByRoute (authorityId: string, route: IntakeRoute): Promise<string[]> {
+    this.requireCtx('listRequestIdsByRoute')
+    if (route !== 'rest' && route !== 'filesystem') {
+      throw new Error(`listRequestIdsByRoute: unknown route ${JSON.stringify(route)}`)
+    }
+    try {
+      const ids: string[] = []
+      for await (const row of this.ctx!.db.eval(
+        'select Id from Registration.RegistrationRequest where AuthorityId = :rowAuthorityId and Route = :route order by ReceivedAt, Id',
+        { rowAuthorityId: authorityId, route }
+      )) {
+        ids.push(asText(row.Id, 'RegistrationRequest.Id'))
+      }
+      return ids
+    } catch (err) {
+      this.rethrow(err, 'listRequestIdsByRoute')
     }
   }
 

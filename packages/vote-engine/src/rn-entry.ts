@@ -202,6 +202,26 @@ export type { KeysTasksEngineDeps } from './tasks/keys-tasks-engine.js'
 // key-release engine uses.
 export { DkgError, dkgIdentifierForUser, generateDkgReceivingKey, validateReleasedShare, reconstructGroupSecret } from './crypto/index.js'
 export type { DkgErrorCode, ReleasedShare, ReconstructionResult } from './crypto/index.js'
+// The filesystem bridge's documents without the filesystem (bridge-files.ts imports nothing at
+// runtime): staged-file parsing and the decision bundle a phone officer exports. The drop-folder
+// transports themselves stay Node-only (the `./filesystem-bridge` package export).
+export {
+	BRIDGE_REGISTRATION_DIR,
+	BRIDGE_ASSOCIATION_DIR,
+	BRIDGE_DECISION_BUNDLE_KIND,
+	BridgeBundleError,
+	parseBridgeStagedFile,
+	formatDecisionBundle,
+	parseDecisionBundle
+} from './bridge/bridge-files.js'
+export type {
+	BridgeFileRefusal,
+	ParsedBridgeFile,
+	BridgeDecisionBundle,
+	BridgeRegistrationDecision,
+	BridgeAssociationDecision
+} from './bridge/bridge-files.js'
+
 // Phase 62 Plan 14 (D-03/D-04/D-29/D-32/D-46): the intake module, re-exported
 // by name (never `export *`) for its RN consumers — the Authority's officer
 // key step and peer intake (62-21), the bridge URL card (62-25) and the

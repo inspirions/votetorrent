@@ -38,6 +38,10 @@
 		"./bootstrap": {
 			"types": "./dist/bootstrap/index.d.ts",
 			"import": "./dist/bootstrap/index.js"
+		},
+		"./filesystem-bridge": {
+			"types": "./dist/bridge/filesystem-bridge.d.ts",
+			"import": "./dist/bridge/filesystem-bridge.js"
 		}
 	},
 	"scripts": {

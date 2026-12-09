@@ -43,7 +43,7 @@ The one Authority failure was `persistence-proof.strand.test.ts`: its virtual vo
 
 Where the work lives (2026-11-29): the user asked to move it to its own worktree. It's now in `.claude/worktrees/vt-cli` on branch `vt/workflow-coverage` (from ee136003), with its own install and dist. The shared tree was restored to HEAD for my files. The other session fixes what the CLI runs find, on feat/VoterConnectNetwork, and sends commit hashes to cherry-pick.
 
-Not covered live: `withdraw-ballot` (would unconfirm the rig's ballot), `import-founding-bundle` (needs the founder's second device), `bridge-sync` against a real bridge (https only; verified only to fail cleanly), and the `--threshold`/co-sign paths of `apply-network-revision` (the engine refuses above rn 1).
+Not covered live: `withdraw-ballot` (would unconfirm the rig's ballot), `import-founding-bundle` (needs the founder's second device), `bridge-sync` against a real bridge (https only; verified only to fail cleanly; the REST association pass it now runs is covered by the workflows spec `bridge-importers-e2e`), a drop-folder sync with real staged requests (w8-bridge syncs an empty folder; real requests are covered by `bridge-importers-e2e` and `officer-bridge-verbs`), and the `--threshold`/co-sign paths of `apply-network-revision` (the engine refuses above rn 1).
 
 Engine findings (not fixed, reported):
 - A network revision that RENAMES the network is stored under its new name, and `NetworkEngine.getDetails` looks proposals up by the current name, so a rename is never shown as proposed and cannot be applied.
@@ -279,6 +279,8 @@ Extract:
 | officer | `paired-browsers`, `revoke-browser` | Signed revoke; reports `removed` or `removal-pending` |
 | officer | `bridge-config`, `set-bridge-url` | `vrg`; reports `saved` or `co-sign-required` |
 | officer | `bridge-sync` | One REST sync pass |
+| officer | `bridge-fs-sync` | One drop-folder sync pass (`--dir`): registration and association, route `filesystem` (added 2026-12-09, feat/bridge-importers) |
+| officer | `bridge-fs-unpack` | Writes a phone officer's decision bundle (`--file`) into the drop folder; refuses another authority's bundle (added 2026-12-09) |
 | officer | `network-stats`, `transparency-stats` | Reads |
 | voter | `receipt` | Read the vote receipt through the shared `createVoteReceiptReader` |
 | voter | `eligibility` | `evaluateVoteEligibility` without casting |
@@ -286,6 +288,7 @@ Extract:
 Scenario:
 
 - A loopback spec runs a local stub HTTP bridge (127.0.0.1, ephemeral port) for `bridge-sync`.
+- `vt run workflows` w8-bridge (2026-12-09): `bridge-fs-sync` over an empty drop folder (D21-D22), then `bridge-fs-unpack` of a one-decision bundle, again as a no-op, and another authority's bundle refused (D23-D27). Without these calls w10-coverage would report both verbs missing.
 - `vt run election --instruments` gains a receipt read for each voter.
 - Paired-browser revoke is proven against a headless pair through `dashboard-code`.
 

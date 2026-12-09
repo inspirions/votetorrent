@@ -29,6 +29,9 @@ import type { IAssociationRequestIntake, StagedAttestation } from './transport/f
 import type {
   AssociateInit,
   Association,
+  AssociationProcessingOptions,
+  IntakeRoute,
+  IntakeSubmitOptions,
   AssociationAttestationAnswer,
   AssociationRequestInit,
   AssociationRequestRead,
@@ -1222,10 +1225,19 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
    * `Tid` is inert (no INSERT-time CHECK references `context.Tid` — only the D-18 UPDATE
    * transitions do), but a value must still be supplied.
    */
-  async submitAssociationRequest (init: AssociationRequestInit, requesterKey: string, signatureOrCallback: SignatureOrCallback): Promise<string> {
+  async submitAssociationRequest (init: AssociationRequestInit, requesterKey: string, signatureOrCallback: SignatureOrCallback, options?: IntakeSubmitOptions): Promise<string> {
     this.requireCtx('submitAssociationRequest')
     const ctx = this.ctx!
     try {
+      const route = options?.route ?? null
+      if (route !== null && route !== 'rest' && route !== 'filesystem') {
+        throw new Error(`submitAssociationRequest: unknown route ${JSON.stringify(route)}`)
+      }
+      // Re-association (the sentinel registrant) is peer-only: its identity fields are sealed to
+      // the officers over the strand, and its driver publishes only to the strand.
+      if (route !== null && init.registrantId === REASSOCIATION_UNRESOLVED_REGISTRANT_ID) {
+        throw new Error('submitAssociationRequest: a re-association request cannot arrive over a bridge')
+      }
       // Pre-flight guard: produces an ATTRIBUTABLE error only. SignatureValid remains the actual
       // enforcement boundary (a mismatched DeviceKey fails signature verification regardless) —
       // this guard exists so a caller who bound the two independently gets a clear diagnosis
@@ -1306,10 +1318,10 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       // seedSignedMutation, create NO AdminSigning row).
       await ctx.db.exec(
         `insert into Registration.AssociationRequest (
-          Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, RequesterSignature
+          Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, RequesterSignature, Route
         )
         with context SigningNonce = :signingNonce, Tid = ${tid}
-        values (:id, :rowAuthorityId, :registrantId, :deviceKey, :electionId, :status, null, :submittedAt, :receivedAt, null, null, :requesterSignature)`,
+        values (:id, :rowAuthorityId, :registrantId, :deviceKey, :electionId, :status, null, :submittedAt, :receivedAt, null, null, :requesterSignature, :route)`,
         {
           id: init.id,
           rowAuthorityId,
@@ -1320,7 +1332,8 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
           submittedAt,
           receivedAt,
           requesterSignature: signature.signature,
-          signingNonce: null
+          signingNonce: null,
+          route
         }
       )
 
@@ -1665,9 +1678,18 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
   async processPendingAssociationRequests (
     authorityId: string,
     signatureOrCallback: SignatureOrCallback,
-    intake?: IAssociationRequestIntake
+    intake?: IAssociationRequestIntake,
+    options?: AssociationProcessingOptions
   ): Promise<{ challengesIssued: number; associated: number; rejected: number }> {
     this.requireCtx('processPendingAssociationRequests')
+    // One route per pass: `intake` is the transport this pass publishes to, so it may only touch
+    // the requests that transport delivered. No route: peer-delivered or direct rows only.
+    const route = options?.route
+    if (route !== undefined && route !== 'rest' && route !== 'filesystem') {
+      throw new Error(`processPendingAssociationRequests: unknown route ${JSON.stringify(route)}`)
+    }
+    const routeClause = route === undefined ? 'Route is null' : 'Route = :route'
+    const routeParams: Record<string, string> = route === undefined ? {} : { route }
     if (!intake) {
       throw new Error(
         'processPendingAssociationRequests: an IAssociationRequestIntake is required — this parameter widens IAssociationEngine\'s declared (2-arg) signature and cannot be defaulted (see 51-09-SUMMARY.md)'
@@ -1683,13 +1705,17 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       const vrgThreshold = await readAuthorityThreshold(ctx.db, authorityId, 'vrg')
 
       // ---------------- R0 (62-18, D-41): finish any interrupted synthetic rejection first ----------------
-      rejected += await this.completeInterruptedRejections(authorityId, signatureOrCallback, intake)
+      // Synthetic rejections belong to sentinel (re-association) rows, which only ever arrive over
+      // the peer cluster, so a bridge-route pass never runs this step.
+      if (route === undefined) {
+        rejected += await this.completeInterruptedRejections(authorityId, signatureOrCallback, intake)
+      }
 
       // ---------------- LEG 1: pending ('p') rows -> issue challenge, transition to 'c' ----------------
       const pendingRows: Array<{ id: string; registrantId: string; deviceKey: string; electionId?: string }> = []
       for await (const row of ctx.db.eval(
-        "select Id, RegistrantId, DeviceKey, ElectionId from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'p'",
-        { rowAuthorityId: authorityId }
+        `select Id, RegistrantId, DeviceKey, ElectionId from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and Status = 'p' and ${routeClause}`,
+        { rowAuthorityId: authorityId, ...routeParams }
       )) {
         pendingRows.push({
           id: asText(row.Id, 'AssociationRequest.Id'),
@@ -1836,13 +1862,14 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       for (const doc of stagedAnswers) {
         const rowC = await ctx.db
           .prepare(
-            "select Id, RegistrantId, ChallengeNonce, SubmittedAt, ReceivedAt from Registration.AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c'"
+            `select Id, RegistrantId, ChallengeNonce, SubmittedAt, ReceivedAt from Registration.AssociationRequest where Id = :id and AuthorityId = :rowAuthorityId and Status = 'c' and ${routeClause}`
           )
-          .get({ id: doc.requestId, rowAuthorityId: authorityId })
+          .get({ id: doc.requestId, rowAuthorityId: authorityId, ...routeParams })
         if (!rowC) {
           // Not one of THIS authority's still-'c' rows (a different authority's request, or a row
           // this method already resolved on a prior run) — this batch is scoped to `authorityId`,
-          // and idempotency relies on this skip.
+          // and idempotency relies on this skip. Nor one this pass's route delivered: an answer
+          // for a request that came another way is left for that route's own pass.
           continue
         }
 
@@ -2016,7 +2043,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       const where = status === undefined
         ? 'where AuthorityId = :rowAuthorityId'
         : 'where AuthorityId = :rowAuthorityId and Status = :rowStatus'
-      const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
+      const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, Route
              from Registration.AssociationRequest ${where} order by SubmittedAt desc, Id desc${limit === undefined ? '' : ' limit :rowLimit'}`
       const params: Record<string, string | number> = { rowAuthorityId: authorityId }
       if (status !== undefined) params.rowStatus = status
@@ -2037,7 +2064,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     if (!this.ctx) return []
     const out: AssociationRequestRead[] = []
     try {
-      const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
+      const sql = `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, Route
              from Registration.AssociationRequest where DeviceKey = :rowDeviceKey order by SubmittedAt desc, Id desc`
       for await (const row of this.ctx.db.eval(sql, { rowDeviceKey: deviceKey })) {
         out.push(this.mapAssociationRequestRow(row))
@@ -2056,7 +2083,7 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
     try {
       const row = await this.ctx.db
         .prepare(
-          `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason
+          `select Id, AuthorityId, RegistrantId, DeviceKey, ElectionId, Status, ChallengeNonce, SubmittedAt, ReceivedAt, DecidedAt, RejectionReason, Route
              from Registration.AssociationRequest where Id = :id`
         )
         .get({ id: requestId })
@@ -2064,6 +2091,30 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       return this.mapAssociationRequestRow(row)
     } catch (err) {
       this.rethrow(err, 'getAssociationRequest')
+    }
+  }
+
+  /**
+   * The ids of this authority's association requests that one bridge delivered, oldest
+   * `ReceivedAt` first. The bridge importers use it to send each request's current state back the
+   * way the request came (the phone's filesystem export has no folder listing to go by).
+   */
+  async listRequestIdsByRoute (authorityId: string, route: IntakeRoute): Promise<string[]> {
+    this.requireCtx('listRequestIdsByRoute')
+    if (route !== 'rest' && route !== 'filesystem') {
+      throw new Error(`listRequestIdsByRoute: unknown route ${JSON.stringify(route)}`)
+    }
+    try {
+      const ids: string[] = []
+      for await (const row of this.ctx!.db.eval(
+        'select Id from Registration.AssociationRequest where AuthorityId = :rowAuthorityId and Route = :route order by ReceivedAt, Id',
+        { rowAuthorityId: authorityId, route }
+      )) {
+        ids.push(asText(row.Id, 'AssociationRequest.Id'))
+      }
+      return ids
+    } catch (err) {
+      this.rethrow(err, 'listRequestIdsByRoute')
     }
   }
 
@@ -2081,7 +2132,8 @@ export class AssociationEngine implements IAssociationEngine, IReassociationEngi
       submittedAt: reZuluDatetime(asText(row.SubmittedAt, 'AssociationRequest.SubmittedAt')),
       receivedAt: reZuluDatetime(asText(row.ReceivedAt, 'AssociationRequest.ReceivedAt')),
       decidedAt: row.DecidedAt == null ? undefined : reZuluDatetime(asText(row.DecidedAt, 'AssociationRequest.DecidedAt')),
-      rejectionReason: row.RejectionReason == null ? undefined : asText(row.RejectionReason, 'AssociationRequest.RejectionReason')
+      rejectionReason: row.RejectionReason == null ? undefined : asText(row.RejectionReason, 'AssociationRequest.RejectionReason'),
+      ...(row.Route == null ? {} : { route: asText(row.Route, 'AssociationRequest.Route') as IntakeRoute })
     }
   }
 

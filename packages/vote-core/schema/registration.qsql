@@ -183,6 +183,13 @@ declare schema Registration {
 		DecidedAt datetime null,
 		DecidingOfficerUserId text null,
 		RejectionReason text null,
+		-- Which off-strand bridge delivered this request: 'rest' or 'filesystem'; null when it came
+		-- over the peer cluster (or straight into the engine). Courier metadata written by the
+		-- importing officer, inside NO digest. It decides where the decision is sent back to; it
+		-- authorizes nothing.
+		Route text null,
+		constraint RouteValid check (Route is null or Route in ('rest', 'filesystem')),
+		constraint RouteImmutable check on update ((new.Route is null and old.Route is null) or new.Route = old.Route),
 		constraint AuthorityIdValid check (exists (select 1 from Authority A where A.Id = new.AuthorityId with schema Registration, App, main)),
 		constraint StatusValid check (Status in (select Code from RegistrationRequestStatus)),
 		constraint IssuerTypeValid check (IssuerType in (select Code from RegistrationRequestIssuer)),
@@ -518,6 +525,12 @@ declare schema Registration {
 		DecidedAt datetime null,
 		RejectionReason text null,
 		RequesterSignature text,
+		-- Which off-strand bridge delivered this request: 'rest' or 'filesystem'; null when it came
+		-- over the peer cluster (or straight into the engine). Inside NO digest. The association
+		-- driver processes one route per pass, so a challenge goes back the way the request came.
+		Route text null,
+		constraint RouteValid check (Route is null or Route in ('rest', 'filesystem')),
+		constraint RouteImmutable check on update ((new.Route is null and old.Route is null) or new.Route = old.Route),
 		constraint AuthorityIdValid check (exists (select 1 from Authority A where A.Id = new.AuthorityId with schema Registration, App, main)),
 		constraint StatusValid check (exists (select 1 from AssociationRequestStatus S where S.Code = new.Status)),
 		-- D-02 -- the ONLY authorization gate on INSERT. No account-linkage foreign key, no

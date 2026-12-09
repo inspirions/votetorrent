@@ -6,7 +6,7 @@
 // verb hands over travels as a 0600 file under <state>/secrets, registered with the run's secret scan.
 
 import { generateKeyPairSync } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KEYHOLDER_VERB_ENTRIES } from '../../verbs/keyholder/registry.js'
 import { OFFICER_VERB_ENTRIES } from '../../verbs/officer/registry.js'
@@ -364,6 +364,30 @@ export const bridgeBody: ElectionLegBody = async (L, ctx) => {
   L.need('dash-bridge', 'D19', 'it was saved or awaits co-signing', sv.outcome === 'saved' || sv.outcome === 'co-sign-required', { outcome: sv.outcome })
   const sync = await wfCall(ctx, 'officer', 'bridge-sync', I, { timeoutMs: 120_000 })
   L.need('dash-bridge', 'D20', 'bridge-sync fails cleanly with no bridge listening', !sync.ok)
+
+  // Drop-folder bridge: a sync over an empty folder, then a phone officer's decision bundle
+  // unpacked into it (once, then again as a no-op), and a bundle for another authority refused.
+  const root = ctx.secretPath('bridge-fs')
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const fs0 = ok(L, 'dash-bridge-fs', 'D21', 'bridge-fs-sync runs over an empty drop folder', await wfCall(ctx, 'officer', 'bridge-fs-sync', { ...I, dir: root }, { timeoutMs: 120_000 }))
+  L.need('dash-bridge-fs', 'D22', 'an empty drop folder imports nothing', fs0.imported === 0 && fs0.errors === 0, { imported: fs0.imported, errors: fs0.errors })
+  const bundle = (authorityId: string): string => JSON.stringify({
+    version: 1,
+    kind: 'votetorrent-bridge-decisions',
+    authorityId,
+    exportedAt: new Date().toISOString(),
+    registration: [{ requestId: 'wf-bridge-request-1', status: 'r', decidedAt: new Date().toISOString(), reason: 'workflow run' }],
+    association: []
+  })
+  const own = join(root, 'own-bundle.json')
+  writeFileSync(own, bundle(ctx.shared.authorityId), { mode: 0o600 })
+  const u1 = ok(L, 'dash-bridge-fs', 'D23', 'bridge-fs-unpack writes the bundle into the drop folder', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: own }))
+  L.need('dash-bridge-fs', 'D24', 'one decision was written', u1.written === 1 && u1.alreadyPresent === 0, { written: u1.written, alreadyPresent: u1.alreadyPresent })
+  const u2 = ok(L, 'dash-bridge-fs', 'D25', 'unpacking the same bundle again succeeds', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: own }))
+  L.need('dash-bridge-fs', 'D26', 'the second unpack writes nothing', u2.written === 0 && u2.alreadyPresent === 1, { written: u2.written, alreadyPresent: u2.alreadyPresent })
+  const other = join(root, 'other-bundle.json')
+  writeFileSync(other, bundle('another-authority'), { mode: 0o600 })
+  refused(L, 'dash-bridge-fs', 'D27', 'a bundle for another authority is refused', await wfCall(ctx, 'officer', 'bridge-fs-unpack', { ...I, dir: root, file: other }), 'bundle-other-authority')
 }
 
 // ---------------------------------------------------------------------------------------------
