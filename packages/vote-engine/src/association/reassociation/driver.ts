@@ -41,7 +41,7 @@ import type {
   ReassociationRouteKind,
   ReassociationSignatureOrCallback
 } from '@votetorrent/vote-core'
-import { intakeQueryPortFromDb, readIntakePolicyFrom, reassociationRouteFor } from '../../intake/index.js'
+import { intakeQueryPortFromDb, readIntakePolicyFrom, readIntakePolicyOrDefault, reassociationRouteFor } from '../../intake/index.js'
 import { readAuthorityThreshold } from '../../signing/threshold.js'
 import { resolveSign } from '../../signing/ceremony-helpers.js'
 import { listAssociationReviews, liveReview, openAssociationReview, reachedReview } from '../association-review.js'
@@ -229,7 +229,9 @@ async function buildReview (
     evidence = { kind: 'none' }
   }
 
-  const policy = await readIntakePolicyFrom(intakeQueryPortFromDb(host.ctx.db), authorityId)
+  // A silent cohort peer gives the default policy (manual), never a failed review: manual is the
+  // stricter route, so an unconfirmed absence can only ask the officer for more, never less.
+  const policy = await readIntakePolicyOrDefault(intakeQueryPortFromDb(host.ctx.db), authorityId)
   // Invariant (V-3): a code reaches the automatic route only through a binding verified against
   // the approved RequesterKey (evidence.openRegistrationCode); only a verified code sets matchMethod "code".
   const route: ReassociationRouteKind = reassociationRouteFor(policy, matchMethod)

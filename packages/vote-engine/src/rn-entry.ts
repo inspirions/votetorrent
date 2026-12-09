@@ -240,6 +240,8 @@ export {
 	isValidRestBridgeUrl,
 	normalizeIntakePolicyRow,
 	readIntakePolicyFrom,
+	readIntakePolicyOrDefault,
+	isAbsenceUnconfirmed,
 	reassociationRouteFor,
 	IntakeEngine
 } from './intake/index.js'
