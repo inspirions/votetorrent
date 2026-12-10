@@ -161,6 +161,15 @@ export default function RegistrationInboxScreen() {
 	// just asked for (phone run 9 Dec 2026). A `loadMore` started before a newer first page is dropped
 	// the same way.
 	const loadSeqRef = useRef(0);
+	// A re-read of the SAME filter while one is running (focus, every strand change) no longer supersedes it: it
+	// queues one more read for when the running one finishes. On the 2026-12-10 run strand changes kept arriving
+	// faster than a read finished, every read was dropped as older ("older list read dropped"), and the inbox said
+	// "1 Pending" over an empty "Loading more… / End of list". A filter change still supersedes.
+	const inFlightRef = useRef<{ seq: number; filterKey: string } | null>(null);
+	const rereadPendingRef = useRef(false);
+	const loadFirstPageRef = useRef<() => Promise<void>>(async () => undefined);
+	// The filter the rows on screen were read with: a re-read of that filter keeps them on screen meanwhile.
+	const [rowsFilterKey, setRowsFilterKey] = useState<string | undefined>(undefined);
 
 	const buildFilter = useCallback((): RegistrationRequestListFilter => {
 		// authorityId is ALWAYS supplied — an omitted authorityId is a
@@ -173,7 +182,16 @@ export default function RegistrationInboxScreen() {
 	}, [authorityId, statusFilter, issuerFilter, appliedName]);
 
 	const loadFirstPage = useCallback(async () => {
+		const filter = buildFilter();
+		const filterKey = JSON.stringify(filter);
+		const running = inFlightRef.current;
+		if (running !== null && running.filterKey === filterKey) {
+			rereadPendingRef.current = true;
+			return;
+		}
+		rereadPendingRef.current = false;
 		const seq = ++loadSeqRef.current;
+		inFlightRef.current = { seq, filterKey };
 		const isStale = () => {
 			if (seq === loadSeqRef.current) return false;
 			diagnosticTrace("[registration-inbox] older list read dropped");
@@ -187,11 +205,12 @@ export default function RegistrationInboxScreen() {
 			// the count query, once per filter change (this callback's identity
 			// only changes when a filter primitive changes — buildFilter's own
 			// dep array).
-			const result = await engine.listRegistrationRequests(buildFilter(), {
+			const result = await engine.listRegistrationRequests(filter, {
 				pageSize: REGISTRATION_REQUESTS_PAGE_SIZE,
 			});
 			if (unmountedRef.current || isStale()) return;
 			setRows(result.rows);
+			setRowsFilterKey(filterKey);
 			setNextCursor(result.nextCursor);
 			// `result.total` being undefined here means the count query failed
 			// (48-08 swallows it and returns the rows anyway) — store the
@@ -207,9 +226,17 @@ export default function RegistrationInboxScreen() {
 			diagnosticTrace(`[registration-inbox] list read failed (${diagnosticErrorToken(err)})`);
 			setErrorMessage(errorCopy(err, t, "read", { log: false }));
 		} finally {
-			if (!unmountedRef.current && seq === loadSeqRef.current) setLoadingInitial(false);
+			if (inFlightRef.current?.seq === seq) inFlightRef.current = null;
+			if (!unmountedRef.current && seq === loadSeqRef.current) {
+				setLoadingInitial(false);
+				if (rereadPendingRef.current) {
+					rereadPendingRef.current = false;
+					void loadFirstPageRef.current();
+				}
+			}
 		}
 	}, [getEngine, buildFilter]);
+	loadFirstPageRef.current = loadFirstPage;
 
 	// useFocusEffect, NOT a plain useEffect (48-25, gap-2 fix). The premise a
 	// plain effect relied on — "nothing else in the app mutates this queue
@@ -348,6 +375,8 @@ export default function RegistrationInboxScreen() {
 	// exist.
 	const hasActiveFilters =
 		statusFilter !== undefined || issuerFilter !== undefined || appliedName !== undefined;
+	// A re-read of the filter whose rows are on screen keeps them there, with an "Updating" line above them.
+	const rereadKeepsRows = loadingInitial && rows.length > 0 && rowsFilterKey === JSON.stringify(buildFilter());
 
 	return (
 		<ScrollView
@@ -563,7 +592,14 @@ export default function RegistrationInboxScreen() {
 				</View>
 			)}
 
-			{loadingInitial ? (
+			{rereadKeepsRows ? (
+				<View testID="registration-inbox-updating">
+					<ThemedText type="small" style={{ color: colors.textSecondary }}>
+						{t("inboxUpdating")}
+					</ThemedText>
+				</View>
+			) : null}
+			{loadingInitial && !rereadKeepsRows ? (
 				<View testID="registration-inbox-loading">
 					{/* Copy-gap: the registrationRequest* group has no dedicated
 					    initial-loading key, and 48-03 pins the group's key count, so
@@ -629,6 +665,7 @@ export default function RegistrationInboxScreen() {
 			)}
 
 			{rows.length > 0 &&
+				!loadingInitial &&
 				(loadingMore ? (
 					<View testID="registration-inbox-loading-more">
 						<ThemedText type="small" style={{ color: colors.textSecondary }}>
