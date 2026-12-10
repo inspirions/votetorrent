@@ -97,6 +97,7 @@ const resources = {
 			// sub-keys unchecked and silently break lockstep.
 			voteNowCta: 'Vote now',
 			learnAboutElection: 'Learn about this election',
+			viewResultsCta: 'View results',
 			// "Learn about this election" info dialog (Figma Candidate Info frame, election variant).
 			'electionInfo.title': 'Election Info',
 			'electionInfo.subtitle': 'Informational Page about this election',
@@ -763,6 +764,7 @@ const resources = {
 			headerTitle: 'Votar',
 			voteNowCta: 'Votar ahora',
 			learnAboutElection: 'Conoce más sobre esta elección',
+			viewResultsCta: 'Ver resultados',
 			// "Learn about this election" info dialog (Figma Candidate Info frame, election variant).
 			'electionInfo.title': 'Información de la elección',
 			'electionInfo.subtitle': 'Página informativa sobre esta elección',

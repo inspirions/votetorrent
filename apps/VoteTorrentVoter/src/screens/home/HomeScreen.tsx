@@ -307,6 +307,7 @@ export default function HomeScreen() {
 						election={election}
 						onVoteNow={() => navigation.navigate('Ballot')}
 						onViewValidationDetails={() => navigation.navigate('ValidationDetails')}
+						onViewResults={() => navigation.navigate('Results')}
 						onLearnAboutElection={() => setElectionInfoVisible(true)}
 						savedVote={cardSavedVote}
 						// Params carry only electionId and no `revealOnOpen`, so a later visit asks for a fingerprint (D-13, R-4).
