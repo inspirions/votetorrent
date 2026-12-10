@@ -59,6 +59,7 @@ import {
 } from './founding-bundle.js';
 import { buildManifest, computeContentDigest, computeSchemaHash } from '../bootstrap/snapshot-manifest.js';
 import type { SnapshotTables } from '../bootstrap/snapshot-types.js';
+import { routeReadsPastParkedWrites } from '../database/committed-reads.js';
 
 // D-02: default in-memory factory — keeps all 581 existing tests passing unchanged.
 // Lives at module scope (not inside the class) so it is a stable default parameter.
@@ -1098,6 +1099,9 @@ export class NetworksEngine implements INetworksEngine {
 			// (see the apps' strand-relay-seed.ts).
 			const dbOptions: DbFactoryOptions = { relays: [...(ref.relays ?? [])] };
 			db = await this.dbFactory(ref.hash, dbOptions);
+			// Reads answer from committed state while a write is parked against a silent cohort member
+			// (device run 2026-12-10); see committed-reads.ts.
+			routeReadsPastParkedWrites(db);
 		} catch (error) {
 			// `cause` keeps the original error's type (e.g. cadre-core's AppSchemaRefusedError, when
 			// this build's schema cannot be applied to the network's data) for the apps' boot-error
@@ -1232,6 +1236,7 @@ export class NetworksEngine implements INetworksEngine {
 	// on fresh stores (isSchemaInitialized gate). open() MUST NOT call this method.
 	private async createContext(user: User | undefined, hash: string): Promise<EngineContext> {
 		const db = await this.dbFactory(hash);           // D-01: factory, not new Database()
+		routeReadsPastParkedWrites(db);                 // reads past a parked write (committed-reads.ts)
 		await registerDbPlugins(db);                     // D-07: always-run (plugins/functions)
 
 		// REL-01 strand-aware gate: detect whether the Database already had the App schema
