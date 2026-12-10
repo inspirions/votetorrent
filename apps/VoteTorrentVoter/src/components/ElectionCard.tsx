@@ -122,11 +122,20 @@ const SUMMARY_FALLBACK: Partial<Record<LifecycleState, {isKnown: (election: Vote
 	},
 };
 
+/** The keys are released from Validation on, so a count (this phone's, and the published one) can exist. */
+const RESULTS_STATES: ReadonlySet<LifecycleState> = new Set<LifecycleState>(['Validation', 'ValidationDetails', 'Complete']);
+
 export interface ElectionCardProps {
 	election: VoterElection;
 	onVoteNow?: () => void;
 	onViewValidationDetails?: () => void;
 	onLearnAboutElection?: () => void;
+	/**
+	 * Opens the Results screen (this phone's count and the officer's published count). Shown from Validation on,
+	 * only when supplied. Device run 2026-12-10: after the officer published, the voter home still read "being
+	 * tallied and validated" and offered no way to see the count (the Results screen was reachable only from Timeline).
+	 */
+	onViewResults?: () => void;
 	/**
 	 * The saved-vote status the screen read from the marker (D-19). The card never reads it itself.
 	 */
@@ -140,7 +149,7 @@ export interface ElectionCardProps {
 	nowOffsetMs?: number;
 }
 
-export function ElectionCard({election, onVoteNow, onViewValidationDetails, onLearnAboutElection, savedVote, onViewSavedVote, nowOffsetMs = 0}: ElectionCardProps) {
+export function ElectionCard({election, onVoteNow, onViewValidationDetails, onLearnAboutElection, onViewResults, savedVote, onViewSavedVote, nowOffsetMs = 0}: ElectionCardProps) {
 	const {colors, fonts, type: typeScale, radii} = useTheme() as ExtendedTheme;
 	const {t} = useTranslation('home');
 
@@ -271,6 +280,24 @@ export function ElectionCard({election, onVoteNow, onViewValidationDetails, onLe
 						},
 					]}>
 					<Text style={[styles.actionLabel, {color: colors.primary}]}>{t('states.validationDetails.cta')}</Text>
+				</Pressable>
+			) : null}
+
+			{onViewResults && RESULTS_STATES.has(election.lifecycleState) ? (
+				<Pressable
+					testID="election-card-view-results"
+					onPress={onViewResults}
+					accessibilityRole="button"
+					style={[
+						styles.actionButton,
+						styles.actionButtonOutline,
+						{
+							backgroundColor: colors.secondaryButtonSurface,
+							borderColor: colors.primary,
+							borderRadius: radii.pill,
+						},
+					]}>
+					<Text style={[styles.actionLabel, {color: colors.primary}]}>{t('viewResultsCta')}</Text>
 				</Pressable>
 			) : null}
 		</View>

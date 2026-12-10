@@ -402,6 +402,54 @@ describe("ElectionResultsScreen", () => {
 			return r;
 		};
 
+		// Device run 2026-12-10: the officer saw no feedback while Publish ran, and right after the write the card went
+		// back to an enabled PUBLISH until the recount (as slow as the first count on the iPhone) read the tally back.
+		it("shows a spinner and a status line that stays while publishing, then 'Published' with Publish gone until the recount", async () => {
+			const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+			const { tr, engine, publication } = await render(TALLIED);
+			let write!: (v: unknown) => void;
+			publication.publishElectionTally.mockImplementation(() => new Promise<any>((r) => { write = r; }));
+			await renderer.act(async () => {
+				pressable(tr, "results-publish").props.onPress();
+			});
+			await renderer.act(async () => {
+				(alert.mock.calls[0]![2] as Array<{ onPress?: () => void }>)[1]!.onPress!();
+			});
+			await flush();
+			expect(pressable(tr, "results-publish").props.busy).toBe(true);
+			expect(textOf(tr, "results-publish-status")).toBe("resultsPublishSigningStatus");
+			// The recount after the write never finishes in this test: the screen must not offer Publish again meanwhile.
+			engine.getElectionResults.mockImplementation(() => new Promise(() => undefined));
+			await renderer.act(async () => {
+				write({ outcome: "published" });
+			});
+			await flush();
+			expect(has(tr, "results-publish-status")).toBe(false);
+			expect(textOf(tr, "results-publish-done")).toBe("resultsPublishDone");
+			expect(has(tr, "results-publish")).toBe(false);
+			expect(has(tr, "results-ready-reminder")).toBe(false);
+		});
+
+		it("shows the checking status line during the late-vote check", async () => {
+			const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+			const { tr, publication } = await render(TALLIED);
+			publication.blockCoverage.mockImplementationOnce(async () => COVERAGE_OK).mockImplementation(() => new Promise(() => undefined));
+			await renderer.act(async () => {
+				pressable(tr, "results-publish").props.onPress();
+			});
+			await renderer.act(async () => {
+				(alert.mock.calls[0]![2] as Array<{ onPress?: () => void }>)[1]!.onPress!();
+			});
+			await flush();
+			expect(textOf(tr, "results-publish-status")).toBe("resultsPublishCheckingStatus");
+		});
+
+		it("a refused publish keeps Publish and never says 'Published'", async () => {
+			const { tr } = await publishAndRead({ publishOutcome: { outcome: "conflict" } });
+			expect(has(tr, "results-publish-done")).toBe(false);
+			expect(has(tr, "results-publish")).toBe(true);
+		});
+
 		it.each([
 			[{ publishOutcome: { outcome: "conflict" } }, "resultsPublishConflict"],
 			[{ publishOutcome: { outcome: "signer-key-mismatch" } }, "resultsPublishKeyMismatch"],
@@ -606,6 +654,26 @@ describe("ElectionResultsScreen", () => {
 			expect(has(tr, "results-no-votes-cast")).toBe(false);
 			expect(has(tr, "results-no-blocks")).toBe(true);
 			expect(has(tr, "results-published-differs")).toBe(true);
+		});
+
+		// Device run 2026-12-10: at the Validation start the timer started a recount, and the card kept saying "can be
+		// published from…" until that recount (minutes on the iPhone) finished. The gate is a function of the clock.
+		it("opens Publish at the Validation start even while the recount that the same timer starts is still running", async () => {
+			jest.useFakeTimers({ now: V - 5_000 });
+			try {
+				const { tr, engine } = await render(TALLIED);
+				expect(has(tr, "results-publish-too-early")).toBe(true);
+				engine.getElectionResults.mockImplementation(() => new Promise(() => undefined));
+				await renderer.act(async () => {
+					jest.advanceTimersByTime(7_000);
+				});
+				await flush();
+				expect(engine.getElectionResults).toHaveBeenCalledTimes(2);
+				expect(has(tr, "results-publish-too-early")).toBe(false);
+				expect(pressable(tr, "results-publish").props.disabled).toBe(false);
+			} finally {
+				jest.useRealTimers();
+			}
 		});
 
 		it("counts again by itself at the Validation start, so Publish opens without a Refresh; leaving clears the timer", async () => {
