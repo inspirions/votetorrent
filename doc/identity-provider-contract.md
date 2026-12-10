@@ -50,8 +50,12 @@ A provider returns one assertion per successful verification session. It carries
   "electionId": "<Election.Id, only when purpose = election-check>",
   "subjectRef": "<section 3>",
   "binding": "<base64url(SHA-256(requesterKey || requestId || purpose))>",
-  "route": "nid | passport | assisted",
-  "checks": { "document": "pass", "face": "pass", "liveness": "pass" },
+  "route": "epassport-chip | passport-record | nid | assisted",
+  "sources": 2,
+  "checks": {
+    "document": "pass", "chip": "pass", "record": "pass",
+    "face": "pass", "match-agency": "pass", "liveness": "pass", "injection": "pass"
+  },
   "claims": {
     "givenName": "...", "familyName": "...", "dateOfBirth": "YYYY-MM-DD",
     "citizenshipDistrict": "...", "citizenshipNumber": "...",
@@ -59,6 +63,7 @@ A provider returns one assertion per successful verification session. It carries
   },
   "issuedAt": "2026-12-10T10:00:00.000Z",
   "expiresAt": "2026-12-10T10:30:00.000Z",
+  "alg": "ES256",
   "sig": "<signature over Digest of every other field, canonical JSON>"
 }
 ```
@@ -67,7 +72,8 @@ A provider returns one assertion per successful verification session. It carries
 - **`checks`** holds pass/fail codes only, as with the verification checklist (no ratings, D-09). A failed check means no assertion: the provider shows the failure and offers the assisted route.
 - **`claims`** are present only for `purpose = register`. Device changes and election checks need only `subjectRef`. Claims are the verified attributes the officer needs. They travel inside the sealed request (section 5), never in the clear on the strand.
 - **Lifetime** is short (30 minutes by default) and covers only the time between the web view closing and the request being staged.
-- **Signature** uses P-256, matching `SignatureValidP256`, so providers can sign from an HSM.
+- **Signature** uses P-256 (`alg = ES256`), matching `SignatureValidP256`, so providers can sign from an HSM. `alg` allows a move to a hybrid P-256 + ML-DSA signature before 2030; see the technical plan, section 10.
+- **`checks`** lists only the checks that ran on the route; a check that does not apply is omitted, never reported as `pass`. **`sources`** counts the independent references the face matched (chip photo, Passports record, NID record), so the authority can apply ECN's two-source policy without reading evidence.
 
 ## 5. Flows
 
@@ -112,7 +118,7 @@ The engine opens the sealed payload and, for an `idv.assertion` detail, checks i
 2. `authorityId` and `purpose` match the request.
 3. `binding` equals the digest of the request's `RequesterKey`, its id and `purpose`.
 4. `issuedAt` is no later than the request's `SubmittedAt`, which is no later than `expiresAt`.
-5. Every `checks` value is `pass`.
+5. Every `checks` value is `pass`, and the checks and `sources` meet the policy for the `route` (technical plan, section 5.6).
 6. `subjectRef` matches no pending request and no approved, unexpired registrant of this authority (section 7.2).
 
 A request that passes all six goes to the clean queue.
