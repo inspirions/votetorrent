@@ -203,9 +203,9 @@ function stackPreflight() {
 	})();
 	out('RELAY_STACK ' + JSON.stringify({ node: process.versions.node, versions, patch }));
 	const ok =
-		versions['@serfab/cadre-core'] === '2.1.0' &&
+		versions['@serfab/cadre-core'] === '2.2.0' &&
 		patch &&
-		versions['@optimystic/db-p2p'] === '1.31.0' &&
+		versions['@optimystic/db-p2p'] === '1.32.0' &&
 		versions['main-event'] === '1.0.5' &&
 		nodeOk;
 	if (!ok) refuse('stack');

@@ -9,7 +9,7 @@
 // turns `x is null` into false when x's type is NOT NULL, and the CHECK builder typed `new.<col>` with the
 // column's declared nullability even when planning a DELETE, whose NEW row is all NULL. `Key` is the
 // primary key, so the delete branch folded to false and no signed removal could pass. Fixed by the
-// VoteTorrent quereus patch hunk `delete-new-row-nullable` (planner/building/constraint-builder.js).
+// VoteTorrent quereus patch hunk `delete-new-row-nullable` (planner/building/constraint-builder.js);\n// quereus 6.1.1 fixed it upstream (the NEW row of a delete is typed nullable), so the hunk was retired\n// with the 6.1.1 bump (2026-12-10) and this spec now pins the upstream fix.
 //
 // The first test is the bare quereus shape, no cadre-core: it pins the root cause on the installed
 // quereus. The second is the officer's flow on a real control database.

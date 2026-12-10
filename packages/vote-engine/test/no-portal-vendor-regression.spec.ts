@@ -128,7 +128,7 @@ describe('no-portal / no-vendor regression (PUB-01 / PUB-02)', () => {
   })
 
   // PUB-01-c — the 6 packages resolve to their published version lines.
-  it('PUB-01-c: the 6 de-vendored packages resolve to published versions (@serfab 2.1.x, @optimystic/db-* 1.31.x)', () => {
+  it('PUB-01-c: the 6 de-vendored packages resolve to published versions (@serfab 2.2.x, @optimystic/db-* 1.32.x)', () => {
     for (const pkg of DEVENDORED_PACKAGES) {
       const versions = resolvedVersionsFor(lock, pkg)
       expect(versions.length, `expected at least one resolved ${pkg} block in yarn.lock`).to.be.greaterThan(0)
@@ -232,9 +232,13 @@ describe('no-portal / no-vendor regression (PUB-01 / PUB-02)', () => {
       // 1.30.0 (storage allotments, cohort-refusal classification, own-block write accepted). @quereus
       // 5.6.1 -> 5.7.1, forced by both families' ^5.7.1 ranges; quereus patch re-seated for the new
       // deferred row-identity API, db-p2p patch carried verbatim.
+      // 2026-12-10: @serfab 2.1.0 -> 2.2.0 (strand shared WS port, claim waits for the control DB, named
+      // refusal codes; cadre-core patch forward-ported, three hunks re-placed by hand around the new
+      // buildNode/createStrandNode retry) and @optimystic 1.31.0 -> 1.32.0 (libp2p 3.5.4, configurable
+      // maxConnections, address-write dedupe). @quereus 5.10.0 -> 6.1.1, forced by optimystic's ^6.1.0.
       const expectedPrefix = pkg === '@serfab/strand-proto'
         ? '0.11.'
-        : pkg.startsWith('@serfab/') ? '2.1.' : '1.31.'
+        : pkg.startsWith('@serfab/') ? '2.2.' : '1.32.'
       expect(
         distinct[0],
         `Resolved ${pkg} version must start with ${expectedPrefix}, got ${distinct[0]}`
