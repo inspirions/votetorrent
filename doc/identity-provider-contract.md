@@ -71,7 +71,7 @@ A provider returns one assertion per successful verification session. It carries
 
 - **`binding`** ties the assertion to one device key and one request. The app computes it before opening the web view and passes it to the provider as the session challenge. An assertion copied out of one session cannot be used from another device or for another request. `signingKey` is the key that signs the request carrying the assertion: the `RequesterKey` of a registration request, the `DeviceKey` of an association request or an election check. For `purpose = election-check` the `electionId` is appended, so one check cannot be presented for a second election.
 - **`tst`** holds timestamp tokens from the timestamp authorities listed on the network (`Network.TimestampAuthorities`), at least `Network.NumberRequiredTSAs` of them. The provider obtains them over `sig` right after signing. They are outside `sig` because they are made after it; each token binds to `sig` through its message imprint. They give the authority a signing time the provider cannot choose (section 6).
-- **`checks`** holds pass/fail codes only, as with the verification checklist (no ratings, D-09). A failed check means no assertion: the provider shows the failure and offers the assisted route.
+- **`checks`** holds pass/fail codes only, as with the verification checklist (no ratings, D-09). A failed check means no assertion: the provider shows the failure, handles it in its own case management (including appeal, technical plan F8) and offers the assisted route. Every value in an assertion is therefore `pass`. A session where every check that ran passed but that falls short of ECN's policy (one source only, an agency down) still produces an assertion; the authority sends it to its review queue (section 6, check 5).
 - **`claims`** are present only for `purpose = register`. Device changes and election checks need only `subjectRef`. Claims are the verified attributes the officer needs. They travel inside the sealed request (section 5), never in the clear on the strand.
 - **Lifetime** is short (30 minutes by default) and covers only the time between the web view closing and the request being staged.
 - **Biometric companion on every route.** `face`, `liveness` and `injection` are mandatory for every route and every purpose. A document check never stands alone: on the e-passport route the chip photo (DG2) is itself a face reference, so even a chip-only session compares the live face with it.
@@ -84,10 +84,10 @@ A provider returns one assertion per successful verification session. It carries
 
 1. The voter picks the network in the app and taps Register. The app creates the request id and the attested device key as it does today, computes `binding`, and opens the provider's URL in the web view with `binding`, `authorityId` and `purpose = register`.
 2. The provider verifies identity (NID, passport or assisted route), gets `subjectRef` from the ECN service, and signs the assertion.
-3. The provider page hands the assertion to the app through a narrow bridge that accepts only one object of type `vt-idv-assertion` from an allowlisted provider origin. Nothing else crosses the bridge.
-4. The app builds `RegisterInit`: public tier from the claims the authority's policy makes public (for example district), private tier holding the whole assertion as a `PrivateDetail` named `idv.assertion`. It stages the request sealed to the authority's officers, signed with the device key. This is the existing peer route with a staging row, so the registration code path works. When the network lists timestamp authorities, the app also obtains timestamp tokens over the request's signature at staging and stores them with the staging row, outside the sealed payload. They prove when the request was submitted, whatever the courier route and however late it is received.
+3. The provider page hands the assertion to the app through the bridge (section 7.4). Pages from an allowlisted provider origin can call only two things over it: the Trusted Capture Module's capture calls (technical plan, section 3.2), which return status and evidence ids, and the handoff of one `vt-idv-assertion` object. No images, chip data or biometric templates reach the page's JavaScript.
+4. The app builds `RegisterInit`. The public tier holds only the individual attributes that the authority's signed policy names as public (for example district), copied from the verified claims; nothing else from the assertion goes there. The private tier holds the whole assertion as a `PrivateDetail` named `idv.assertion`. It stages the request sealed to the authority's officers, signed with the device key. This is the existing peer route with a staging row, so the registration code path works. When the network lists timestamp authorities, the app also obtains timestamp tokens over the request's signature at staging and stores them with the staging row, outside the sealed payload. They prove when the request was submitted, whatever the courier route and however late it is received.
 5. Intake runs the checks in section 6 and sorts the request into the clean queue or the review queue.
-6. An officer approves the clean queue in one batch signing (D1). Clean status is a snapshot from intake, so before signing, the batch re-runs for every item the same approval guards as a single approval (`registrationDecisionBlockers`: prior rejections, duplicate check availability, staleness) and the `subjectRef` duplicate check against approved registrants. It also dedupes `subjectRef` within the batch itself. An item that fails any of these leaves the batch and goes to the review queue. If a guard's read is unavailable, the item is held, never approved. `VerificationCid` on the decision is the digest of the assertion. Association follows as today.
+6. An officer approves the clean queue in one batch signing (D1). Clean status is a snapshot from intake, so before signing, the batch re-runs for every item the same approval guards as a single approval (`registrationDecisionBlockers`: prior rejections, duplicate check availability, staleness) and the `subjectRef` duplicate check against approved registrants. It also dedupes `subjectRef` within the batch itself. An item that fails any of these leaves the batch and goes to the review queue. If a guard's read is unavailable, the item is held, never approved. `VerificationCid` on the decision is the digest of the verification checklist record (7.1), which embeds the digest of the assertion. Association follows as today.
 
 ### 5.2 Device change (lost or replaced phone)
 
@@ -151,7 +151,7 @@ A request that passes all six goes to the clean queue (registration), the automa
 - **Timestamp authorities.** `Network.TimestampAuthorities` and `NumberRequiredTSAs` exist but nothing uses them yet (the old timestamp client is in `oldsrc`). This work needs a current RFC 3161 client and token verifier, used by the provider for `tst`, by the voter app for submission tokens, and by the engine at intake. The TSA list must also carry each authority's certificate or trust anchor, not only its URL, so tokens can be verified.
 - **Staging row**: a column for the request's submission tokens, outside every digest, like `ReceivedAt`.
 - **`AssociationMatchMethod`**: add `'assertion'`.
-- **Verification checklist**: a new vocabulary version adding `idv-document`, `idv-face` and `idv-liveness`, mapped from `checks`, so the decision's `VerificationCid` records what the provider vouched for.
+- **Verification checklist**: a new vocabulary version with one entry per assertion check code: `idv-document`, `idv-chip`, `idv-anti-clone`, `idv-record`, `idv-face`, `idv-match-agency`, `idv-liveness` and `idv-injection`, mapped one to one from `checks`. The checklist record also carries `route`, `sources` and the digest of the assertion. `VerificationCid` is the digest of that record, so one value states both what the provider vouched for and which assertion it came from.
 
 ### 7.2 Duplicate detection
 
@@ -164,7 +164,7 @@ A request that passes all six goes to the clean queue (registration), the automa
 The registrant's `subjectRef` sits in the sealed private tier, so officers added after a registration cannot read it. Two options:
 
 - **(a)** an authority-local index table, not replicated, rebuilt by any officer who can open the old records; or
-- **(b)** `subjectRef` in the clear in a `Registration` table. It cannot be reversed without ECN's key, but it is a stable pseudonym that replicates on the strand.
+- **(b)** `subjectRef` in the clear in a `Registration` table. It cannot be reversed without ECN's key, but it is a stable pseudonym that replicates on the strand. **This breaks privacy invariant 3** (section 8), so choosing it means writing an explicit exception into that invariant.
 
 Recommendation: (a). Open item 3 below.
 
@@ -175,7 +175,7 @@ Add `ElectionIdentityCheckPolicy(ElectionId, Required, WindowStart, WindowEnd)` 
 ### 7.4 Voter app
 
 - A web view host with an origin allowlist taken from a `vrg`-signed provider record (not built into the app, so the provider can be replaced without an app release).
-- A bridge that accepts only a `vt-idv-assertion` object.
+- One bridge, open only to the allowlisted provider origin, exposing exactly the Trusted Capture Module calls (`capabilities`, `captureDocument`, `captureFace`, `cancel`; technical plan, section 3.2) and the handoff of a `vt-idv-assertion` object. Capture calls return status, evidence ids and hints only; evidence goes from the module to the provider without passing through JavaScript.
 - `binding` computed before the web view opens.
 
 ### 7.5 Authority app
@@ -196,7 +196,7 @@ Add `ElectionIdentityCheckPolicy(ElectionId, Required, WindowStart, WindowEnd)` 
 These are requirements to test against the data model and transaction flows, not only policy:
 
 1. The provider and the ECN reference service never receive ballot data, vote timing or block membership.
-2. `subjectRef`, claims and assertions never appear in `Registrant`, `RegistrantPublic`, `RegistrantSelective`, `Association` or the voter entry.
+2. `subjectRef`, the claims as a set and assertions never appear in `Registrant`, `RegistrantPublic`, `RegistrantSelective`, `Association` or the voter entry. The one exception: individual attributes that the authority's signed policy names as public (for example district) may appear in `RegistrantPublic`, copied from the verified claims.
 3. Nothing from the provider crosses the strand unsealed.
 4. Provider logs hold `subjectRef`, purpose, time and result only, with a retention limit ECN sets. No images or biometric templates are kept after the session unless ECN's legal basis requires it.
 5. No provider call happens between the close of election enrollment and the publication of results, except for device changes.
@@ -205,7 +205,7 @@ These are requirements to test against the data model and transaction flows, not
 
 1. ECN / DoNIDCR: the normalization rules for citizenship certificate numbers, and whether the issuing district is needed for uniqueness.
 2. The legal basis for the provider's face match against NID images, and for its retention period.
-3. Where `subjectRef` lives for duplicate detection: authority-local index (recommended) or a clear pseudonym on the strand (7.2).
+3. Where `subjectRef` lives for duplicate detection: authority-local index (recommended) or a clear pseudonym on the strand, which needs an exception to invariant 3 (7.2).
 4. Whether the clean-queue batch approval should need more than one officer above some batch size.
 5. How the assisted route (embassy or consular review) produces an assertion: a provider operator signs it after an in-person check, with `route = assisted`.
 6. Re-voting: when it lands, revisit whether the per-election check (5.3) stays mandatory.

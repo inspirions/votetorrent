@@ -87,11 +87,11 @@ Map the remote routes to **NIST SP 800-63A-4 IAL2** and **ETSI TS 119 461 v2 "Ex
 | Matcher appliance | NID, Passports (and ECN if it holds images) | 1:1 verification (and restricted 1:N search) against the agency's own gallery | Ours, open source, agency-operated |
 | subjectRef service | ECN | Keyed hash of canonical citizenship input (contract, section 3) | ECN's |
 | Decision engine | Provider | Applies ECN's policy to check results, signs the assertion | Provider's |
-| Case management | Provider | Officer review queue for exceptions and appeals | Provider's |
+| Case management | Provider | Officer review queue for failed sessions, exceptions and appeals | Provider's |
 
 ### 3.2 The bridge between web app and Trusted Capture Module
 
-The web view must never hold images, chip data or templates. The bridge exposes only:
+The web view must never hold images, chip data or templates. The bridge is open only to the allowlisted provider origin and exposes only:
 
 | Call | Purpose | Returns to JavaScript |
 |---|---|---|
@@ -99,6 +99,7 @@ The web view must never hold images, chip data or templates. The bridge exposes 
 | `captureDocument(sessionId, kind)` | MRZ scan, then chip read or data-page capture | `{ status, evidenceId, mrzSummary? }` where `mrzSummary` is document type and expiry only |
 | `captureFace(sessionId, challengeToken)` | Guided face capture with the server's challenge | `{ status, evidenceId, qualityHints[] }` |
 | `cancel(sessionId)` | Stop and wipe | — |
+| `handoff(assertion)` | Pass the finished `vt-idv-assertion` to the app (contract, 5.1 step 3) | `{ status }` |
 
 Evidence goes straight from the TCM to the provider's evidence intake, encrypted to the intake key. The web app refers to it by `evidenceId`. The origin allowlist comes from the `vrg`-signed provider record (contract, 7.4).
 
@@ -180,6 +181,8 @@ For people without a supported phone, with repeated face-match failures, or with
 
 ### 5.6 Combining routes
 
+The results below are where the **authority** sends an assertion. Only sessions whose checks all passed produce one; a session falls short of the clean queue only on policy (sources, available references), never on a failed check.
+
 ECN's policy can require two independent sources (for example, chip plus NID record) for full automatic approval, and send single-source registrations to review. Every row assumes the mandatory biometric companion passed: `face` against at least one reference, `liveness` and `injection`. Without those there is no clean queue on any route. Suggested default:
 
 | Evidence available | Result |
@@ -188,7 +191,7 @@ ECN's policy can require two independent sources (for example, chip plus NID rec
 | Route A: `chip` and `anti-clone` pass, face matches DG2, no appliance reference available | Clean queue if ECN accepts the chip as sufficient (question 4); otherwise review |
 | Route A: `chip` passes but no `anti-clone` (chip has neither AA nor CA) | Clean queue only with an appliance match (`sources` ≥ 2); otherwise review. Never chip-only. |
 | Route B or C alone passes | Clean queue only with both record check and appliance match; otherwise review |
-| Any check fails, or signals conflict | Review, with the failing check named |
+| Any check fails, or signals conflict | No assertion. The provider tells the voter which check failed and what to do next, handles it in its case management (including appeal, F8), and offers the assisted route |
 
 ---
 
