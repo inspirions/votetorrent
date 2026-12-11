@@ -121,6 +121,8 @@ The original idea was a pure web registration system inside a web view. For the 
 
 Each route ends with the same three facts: a verified identity record, a verified face match against an authoritative reference, and the citizenship input for `subjectRef`.
 
+**The biometric companion is mandatory.** Whatever the document route, the session **must** include a 1:1 face match with liveness and injection detection against at least one authoritative reference. A document check never approves on its own. Even an NFC-read e-passport needs it: the chip carries the holder's photo (DG2), and that photo is the reference the live face must match.
+
 ### 5.1 What exists in the field
 
 | Document | Issued | Chip | Notes |
@@ -140,11 +142,11 @@ Each route ends with the same three facts: a verified identity record, a verifie
 4. **Anti-cloning, verified by the server, not the phone.** The phone is untrusted, so a check it merely reports proves nothing. Passive authentication alone is not enough either: a copy of a chip's data (for example from a hotel or agent's passport scan) passes it.
    - **Active Authentication (DG15):** the server sends the challenge; the chip signs it with the key whose public half is in the signed DG15; the server verifies the signature. This works through an untrusted phone.
    - **Chip Authentication only (DG14):** the server acts as the inspection terminal and the phone relays APDUs unchanged, so the session keys are agreed between chip and server. This costs a few round trips on a mobile network.
-   - **Neither available:** cloning is not ruled out, so the route needs a second source (an agency record and appliance match) for automatic approval.
+   - **Neither available:** cloning is not ruled out. A copied chip still passes passive authentication and still carries the real holder's photo, so the face match against DG2 stops a stranger, but not a lookalike or relative holding the copy. The route **must** add a second source (an agency record and appliance match) for automatic approval; without one it goes to review. The assertion reports `chip` (passive authentication) and `anti-clone` (Active or Chip Authentication, verified by the server) as separate checks, and omits `anti-clone` when neither is available.
 5. **Send** the raw SOD, data groups and authentication transcript to the provider as encrypted evidence.
 6. **Server-side passive authentication.** Verify the SOD signature to the Document Signer certificate and on to Nepal's CSCA, using the ICAO PKD master list plus CSCA certificates obtained directly from the Department of Passports (both generations). Check document signer revocation lists. Check that data-group hashes match the SOD.
 7. **Consistency.** DG1 must equal the OCR'd MRZ. Expiry and document status are checked against the Department of Passports' records where available (lost and stolen documents).
-8. **Face.** Compare the live capture with DG2 on the provider's matcher (the chip image is the reference here, so no agency appliance is needed), **and** with the Department of Passports' or NID's enrolment photo through the appliance where available. Two references catch a genuine passport presented by a lookalike more reliably than one.
+8. **Face (mandatory).** Compare the live capture with DG2 on the provider's matcher (the chip image is the reference here, so no agency appliance is needed), **and** with the Department of Passports' or NID's enrolment photo through the appliance where available. Two references catch a genuine passport presented by a lookalike more reliably than one.
 9. **Citizenship input.** From the data page's citizenship number field, cross-checked against the Department of Passports' record.
 
 Device support: iOS needs the NFC passport entitlement and the ICAO application identifier in the app's configuration. Many low-end Android phones have no NFC. Without NFC, an e-passport holder falls back to route B, using the data page as if it were an MRP.
@@ -178,12 +180,13 @@ For people without a supported phone, with repeated face-match failures, or with
 
 ### 5.6 Combining routes
 
-ECN's policy can require two independent sources (for example, chip plus NID record) for full automatic approval, and send single-source registrations to review. Suggested default:
+ECN's policy can require two independent sources (for example, chip plus NID record) for full automatic approval, and send single-source registrations to review. Every row assumes the mandatory biometric companion passed: `face` against at least one reference, `liveness` and `injection`. Without those there is no clean queue on any route. Suggested default:
 
 | Evidence available | Result |
 |---|---|
-| Route A passes **and** an appliance match (Passports or NID) passes | Clean queue |
-| Route A passes, no appliance reference available | Clean queue if ECN accepts the chip as sufficient; otherwise review |
+| Route A: `chip` and `anti-clone` pass, face matches DG2, **and** an appliance match (Passports or NID) passes | Clean queue |
+| Route A: `chip` and `anti-clone` pass, face matches DG2, no appliance reference available | Clean queue if ECN accepts the chip as sufficient (question 4); otherwise review |
+| Route A: `chip` passes but no `anti-clone` (chip has neither AA nor CA) | Clean queue only with an appliance match (`sources` ≥ 2); otherwise review. Never chip-only. |
 | Route B or C alone passes | Clean queue only with both record check and appliance match; otherwise review |
 | Any check fails, or signals conflict | Review, with the failing check named |
 
@@ -401,7 +404,8 @@ No biometric data in logs, analytics, crash reports or support tickets. Crash re
 These changes have been applied to `doc/identity-provider-contract.md`:
 
 - `route`: `epassport-chip | passport-record | nid | assisted`.
-- `checks`: add `chip` (passive authentication plus anti-cloning), `record` (agency record check), `injection` (IAD), and `match-agency` alongside `face` (chip photo or agency photo).
+- `checks`: add `chip` (passive authentication), `anti-clone` (Active or Chip Authentication, verified by the server), `record` (agency record check), `injection` (IAD), and `match-agency` alongside `face` (chip photo or agency photo). `face`, `liveness` and `injection` are mandatory on every route.
+- Add `tst`, timestamp tokens over `sig`, so the authority checks the signing time against a trusted clock rather than the provider's `issuedAt`.
 - Add `alg` to the assertion and allow a hybrid signature list.
 - Add `sources` (count of independent references matched) so the authority can apply the section 5.6 policy without reading evidence.
 
@@ -412,7 +416,7 @@ These changes have been applied to `doc/identity-provider-contract.md`:
 1. **Department of Passports:** an API for record checks (status, citizenship number) and hosting of the matcher appliance against passport enrolment photos? Both e-passport generations' CSCA certificates and chip profiles (BAC, PACE, AA, CA)?
 2. **DoNIDCR:** a record API for ECN's registration system, and hosting of the appliance (or an existing ABIS 1:1 service that returns decisions without scores)? Is the NID chip readable by phones, and is its data signed?
 3. **ECN:** ECN already receives biometric data from DoNIDCR for its voter roll. Should the appliance run at ECN against that copy rather than at DoNIDCR? (Fewer agencies in the critical path, but ECN then holds a biometric gallery.)
-4. **Policy:** is a chip-only verification enough for automatic approval, or are two sources always required?
+4. **Policy:** is a chip-only verification (with anti-cloning and the face match against the chip photo) enough for automatic approval, or are two sources always required? A chip without anti-cloning is never enough alone.
 5. **Policy:** are expired passports acceptable as identity evidence if the agency record confirms the person?
 6. **Policy:** 1:N face search for duplicates: allowed or not?
 7. **Policy:** re-verification reference option R1, R2 or R3 (section 9).

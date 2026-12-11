@@ -49,11 +49,11 @@ A provider returns one assertion per successful verification session. It carries
   "purpose": "register | reassociate | election-check",
   "electionId": "<Election.Id, only when purpose = election-check>",
   "subjectRef": "<section 3>",
-  "binding": "<base64url(SHA-256(requesterKey || requestId || purpose))>",
+  "binding": "<base64url(SHA-256(signingKey || requestId || purpose [|| electionId]))>",
   "route": "epassport-chip | passport-record | nid | assisted",
   "sources": 2,
   "checks": {
-    "document": "pass", "chip": "pass", "record": "pass",
+    "document": "pass", "chip": "pass", "anti-clone": "pass", "record": "pass",
     "face": "pass", "match-agency": "pass", "liveness": "pass", "injection": "pass"
   },
   "claims": {
@@ -64,14 +64,17 @@ A provider returns one assertion per successful verification session. It carries
   "issuedAt": "2026-12-10T10:00:00.000Z",
   "expiresAt": "2026-12-10T10:30:00.000Z",
   "alg": "ES256",
-  "sig": "<signature over Digest of every other field, canonical JSON>"
+  "sig": "<signature over Digest of every other field except tst, canonical JSON>",
+  "tst": ["<RFC 3161 TimeStampToken over SHA-256(sig), from a timestamp authority of the network>"]
 }
 ```
 
-- **`binding`** ties the assertion to one device key and one request. The app computes it before opening the web view and passes it to the provider as the session challenge. An assertion copied out of one session cannot be used from another device or for another request.
+- **`binding`** ties the assertion to one device key and one request. The app computes it before opening the web view and passes it to the provider as the session challenge. An assertion copied out of one session cannot be used from another device or for another request. `signingKey` is the key that signs the request carrying the assertion: the `RequesterKey` of a registration request, the `DeviceKey` of an association request or an election check. For `purpose = election-check` the `electionId` is appended, so one check cannot be presented for a second election.
+- **`tst`** holds timestamp tokens from the timestamp authorities listed on the network (`Network.TimestampAuthorities`), at least `Network.NumberRequiredTSAs` of them. The provider obtains them over `sig` right after signing. They are outside `sig` because they are made after it; each token binds to `sig` through its message imprint. They give the authority a signing time the provider cannot choose (section 6).
 - **`checks`** holds pass/fail codes only, as with the verification checklist (no ratings, D-09). A failed check means no assertion: the provider shows the failure and offers the assisted route.
 - **`claims`** are present only for `purpose = register`. Device changes and election checks need only `subjectRef`. Claims are the verified attributes the officer needs. They travel inside the sealed request (section 5), never in the clear on the strand.
 - **Lifetime** is short (30 minutes by default) and covers only the time between the web view closing and the request being staged.
+- **Biometric companion on every route.** `face`, `liveness` and `injection` are mandatory for every route and every purpose. A document check never stands alone: on the e-passport route the chip photo (DG2) is itself a face reference, so even a chip-only session compares the live face with it.
 - **Signature** uses P-256 (`alg = ES256`), matching `SignatureValidP256`, so providers can sign from an HSM. `alg` allows a move to a hybrid P-256 + ML-DSA signature before 2030; see the technical plan, section 10.
 - **`checks`** lists only the checks that ran on the route; a check that does not apply is omitted, never reported as `pass`. **`sources`** counts the independent references the face matched (chip photo, Passports record, NID record), so the authority can apply ECN's two-source policy without reading evidence.
 
@@ -82,16 +85,16 @@ A provider returns one assertion per successful verification session. It carries
 1. The voter picks the network in the app and taps Register. The app creates the request id and the attested device key as it does today, computes `binding`, and opens the provider's URL in the web view with `binding`, `authorityId` and `purpose = register`.
 2. The provider verifies identity (NID, passport or assisted route), gets `subjectRef` from the ECN service, and signs the assertion.
 3. The provider page hands the assertion to the app through a narrow bridge that accepts only one object of type `vt-idv-assertion` from an allowlisted provider origin. Nothing else crosses the bridge.
-4. The app builds `RegisterInit`: public tier from the claims the authority's policy makes public (for example district), private tier holding the whole assertion as a `PrivateDetail` named `idv.assertion`. It stages the request sealed to the authority's officers, signed with the device key. This is the existing peer route with a staging row, so the registration code path works.
+4. The app builds `RegisterInit`: public tier from the claims the authority's policy makes public (for example district), private tier holding the whole assertion as a `PrivateDetail` named `idv.assertion`. It stages the request sealed to the authority's officers, signed with the device key. This is the existing peer route with a staging row, so the registration code path works. When the network lists timestamp authorities, the app also obtains timestamp tokens over the request's signature at staging and stores them with the staging row, outside the sealed payload. They prove when the request was submitted, whatever the courier route and however late it is received.
 5. Intake runs the checks in section 6 and sorts the request into the clean queue or the review queue.
-6. An officer approves the clean queue in one batch signing (D1). `VerificationCid` on the decision is the digest of the assertion. Association follows as today.
+6. An officer approves the clean queue in one batch signing (D1). Clean status is a snapshot from intake, so before signing, the batch re-runs for every item the same approval guards as a single approval (`registrationDecisionBlockers`: prior rejections, duplicate check availability, staleness) and the `subjectRef` duplicate check against approved registrants. It also dedupes `subjectRef` within the batch itself. An item that fails any of these leaves the batch and goes to the review queue. If a guard's read is unavailable, the item is held, never approved. `VerificationCid` on the decision is the digest of the assertion. Association follows as today.
 
 ### 5.2 Device change (lost or replaced phone)
 
 1. The voter installs the app on the new phone, picks the network and chooses "I'm already registered".
 2. The app opens the provider with `purpose = reassociate`. The provider runs face match and liveness, re-derives `subjectRef` and signs an assertion without claims.
-3. The app submits an association request carrying the assertion.
-4. If `subjectRef` matches exactly one approved registrant, the authority issues the challenge and, after attestation, approves with `MatchMethod = 'assertion'` and `RevokesDeviceKey` set to the old device key. This path can run under `ReassociationMode = 'automatic'`. No match, or more than one, goes to manual identity review as today.
+3. The app submits an association request carrying the assertion in a new `idvAssertion` member of the sealed staging plaintext (section 7.6), alongside `registrationCode` and `identityFields`. It is not packed into `identityFields`.
+4. If the section 6 checks pass and `subjectRef` matches exactly one approved registrant, the authority issues the challenge and, after attestation, approves with `MatchMethod = 'assertion'` and `RevokesDeviceKey` set to the old device key. This path can run under `ReassociationMode = 'automatic'`, which today allows only `'code'` (section 7.6). No match, or more than one, goes to manual identity review as today.
 
 This closes the current gap where a registration that arrived through a bridge has no registration code and always needs manual review.
 
@@ -99,7 +102,7 @@ This closes the current gap where a registration that arrived through a bridge h
 
 1. When an election's enrollment window opens, the app prompts the voter to confirm their identity for that election.
 2. The provider runs face match and liveness with `purpose = election-check` and the `electionId`.
-3. The authority inserts the `ElectionRegistrant` row only if the assertion's `subjectRef` matches the registrant and `issuedAt` falls inside the window.
+3. The authority inserts the `ElectionRegistrant` row only if the section 6 checks pass: the assertion's `electionId` is this election, its `subjectRef` matches the registrant, and its trusted signing time falls inside the window.
 4. The window closes before voting opens, so the check's time is not tied to when the ballot is cast.
 
 Required while VoteTorrent has no re-voting. Once a voter can cast a ballot that replaces an earlier one, this can become configurable per election.
@@ -112,22 +115,41 @@ No provider call. The ballot's voter entry is signed with the associated device 
 
 ## 6. Authority-side checks at intake
 
-The engine opens the sealed payload and, for an `idv.assertion` detail, checks in this order. Any failure sends the request to the review queue with a closed error code, never an automatic rejection.
+The engine opens the sealed payload and, for an `idv.assertion` detail, runs the common checks and then the checks for the assertion's `purpose`. Any failure sends the request to the review queue with a closed error code, never an automatic rejection.
 
-1. `sig` verifies under a `VerificationProviderKey` of this authority that is not revoked at `issuedAt`.
-2. `authorityId` and `purpose` match the request.
-3. `binding` equals the digest of the request's `RequesterKey`, its id and `purpose`.
-4. `issuedAt` is no later than the request's `SubmittedAt`, which is no later than `expiresAt`.
-5. Every `checks` value is `pass`, and the checks and `sources` meet the policy for the `route` (technical plan, section 5.6).
-6. `subjectRef` matches no pending request and no approved, unexpired registrant of this authority (section 7.2).
+**Trusted time.** The time checks use only times that neither the requester nor the provider chooses:
 
-A request that passes all six goes to the clean queue.
+- `assertionTime`: the earliest `genTime` among the assertion's valid `tst` tokens, when at least `NumberRequiredTSAs` of them verify against the network's timestamp authorities.
+- `submissionTime`: the same, over the request's submission tokens (5.1 step 4).
+- Without valid tokens (the network requires none, or they are missing), the authority's own `ReceivedAt` stands in for both. A request delivered late by courier can then fail check 4 and go to review; that is the price of having no trusted submission time.
+
+`issuedAt`, `expiresAt` and the requester's `SubmittedAt` are claims. They are checked for consistency with the trusted times, never trusted on their own.
+
+**Common checks**
+
+1. `sig` verifies under a `VerificationProviderKey` of this authority, and that key has no `RevokedAt`. A revoked key always sends the request to review: keys are revoked because they may be compromised, and the holder of a stolen key can sign at any time before revocation. The error code says whether `assertionTime` falls before or after `RevokedAt`, so the officer knows whether the assertion could be genuine.
+2. `authorityId` and `purpose` match the request. For `election-check`, `electionId` is the election being enrolled.
+3. `binding` equals the digest of the request's signing key (`RequesterKey` for a registration request, `DeviceKey` for an association request or an election check), its id, `purpose` and, for `election-check`, `electionId`.
+4. `assertionTime` is no earlier than `issuedAt` and at most 5 minutes after it, and `assertionTime ≤ submissionTime ≤ expiresAt`.
+5. `face`, `liveness` and `injection` are present and `pass`, and the checks and `sources` meet the policy for the `route` (technical plan, section 5.6).
+
+**Checks by purpose**
+
+| Purpose | Check 6 |
+|---|---|
+| `register` | `subjectRef` matches no pending request and no approved, unexpired registrant of this authority (section 7.2). |
+| `reassociate` | `subjectRef` matches exactly one approved, unexpired registrant, and no other pending association request carries the same `subjectRef`. |
+| `election-check` | `subjectRef` matches the registrant being enrolled, and `assertionTime` falls inside the election's identity check window (7.3). |
+
+A request that passes all six goes to the clean queue (registration), the automatic route (device change) or enrollment (election check).
 
 ## 7. Changes to the code
 
 ### 7.1 Schema (`registration.qsql`, schema version 6)
 
-- **New table `VerificationProviderKey`** (`Id`, `AuthorityId`, `Label`, `ProviderKey`, `Algorithm`, `RevokedAt`). Insert and revoke are `vrg`-signed and modelled on `RegistrationBridgeKey`, but with a revoke ceremony from the start.
+- **New table `VerificationProviderKey`** (`Id`, `AuthorityId`, `Label`, `ProviderKey`, `Algorithm`, `RevokedAt`). Insert and revoke are `vrg`-signed and modelled on `RegistrationBridgeKey`, but with a revoke ceremony from the start. As with bridge keys, a key with `RevokedAt` set never validates for the clean queue (section 6, check 1).
+- **Timestamp authorities.** `Network.TimestampAuthorities` and `NumberRequiredTSAs` exist but nothing uses them yet (the old timestamp client is in `oldsrc`). This work needs a current RFC 3161 client and token verifier, used by the provider for `tst`, by the voter app for submission tokens, and by the engine at intake. The TSA list must also carry each authority's certificate or trust anchor, not only its URL, so tokens can be verified.
+- **Staging row**: a column for the request's submission tokens, outside every digest, like `ReceivedAt`.
 - **`AssociationMatchMethod`**: add `'assertion'`.
 - **Verification checklist**: a new vocabulary version adding `idv-document`, `idv-face` and `idv-liveness`, mapped from `checks`, so the decision's `VerificationCid` records what the provider vouched for.
 
@@ -136,7 +158,8 @@ A request that passes all six goes to the clean queue.
 `getLikelyDuplicateRequests` compares only pending requests. Add:
 
 - a `'subject-ref'` match signal, and
-- a comparison against approved registrants, not only pending requests.
+- a comparison against approved registrants, not only pending requests, and
+- a comparison within one approval batch (5.1 step 6), since two requests for the same person can both be classified clean before either is visible to the other (replication lag between officer devices, or one intake pass).
 
 The registrant's `subjectRef` sits in the sealed private tier, so officers added after a registration cannot read it. Two options:
 
@@ -158,8 +181,15 @@ Add `ElectionIdentityCheckPolicy(ElectionId, Required, WindowStart, WindowEnd)` 
 ### 7.5 Authority app
 
 - Clean queue and review queue in the registration inbox.
-- Batch approval of the clean queue (one signing over the batch, following `dac6ccbf`).
+- Batch approval of the clean queue (one signing over the batch, following `dac6ccbf`), re-running the approval guards for every item before signing (5.1 step 6). The CLI and the screen use the same guards.
 - Provider key management screens.
+
+### 7.6 Association (device change)
+
+- `AssociationStagingPlaintext` and `P2pStagedAssociationRequest`: add an `idvAssertion` member. Today the transport keeps only `registrationCode` and `identityFields` and drops anything else (`p2p-association-transport.ts`), and `sanitizeIdentityFields` drops values over 1024 characters, so the assertion cannot travel in either.
+- The intake driver's `RawEvidence`: a new `'assertion'` evidence kind, so the request is not classified as having no evidence.
+- A `subjectRef` lookup over approved registrations, from the same index as 7.2.
+- `reassociationRouteFor` (`packages/vote-engine/src/intake/policy.ts`): allow `'automatic'` for `matchMethod = 'assertion'`, not only `'code'`.
 
 ## 8. Privacy invariants
 
@@ -179,3 +209,4 @@ These are requirements to test against the data model and transaction flows, not
 4. Whether the clean-queue batch approval should need more than one officer above some batch size.
 5. How the assisted route (embassy or consular review) produces an assertion: a provider operator signs it after an in-person check, with `route = assisted`.
 6. Re-voting: when it lands, revisit whether the per-election check (5.3) stays mandatory.
+7. Which timestamp authorities the network lists, and how many are required. Each token request sends only a hash, but it tells the TSA when a request was made, from which address: prefer TSAs ECN trusts, and let the provider fetch tokens through a proxy if address exposure matters.
