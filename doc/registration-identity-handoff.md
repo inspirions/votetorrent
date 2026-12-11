@@ -10,7 +10,7 @@ Status: 11 Dec 2026. Branch `docs/registration-identity-plan` (based on `feat/br
 
 ## Decisions made in review
 
-1. **Trusted time.** Never trust `issuedAt`, `expiresAt` or `SubmittedAt` on their own. The provider attaches RFC 3161 timestamp tokens (`tst`) over `sig`; the app gets tokens over the request at staging. Fallback is the authority's `ReceivedAt`. Timestamp tokens stop backdating but not use of a stolen key before revocation, so **a revoked provider key always sends the request to review**.
+1. **Trusted time.** Never trust `issuedAt`, `expiresAt` or `SubmittedAt` on their own. The provider attaches RFC 3161 timestamp tokens (`tst`) over `sig`; the app gets tokens over the request at staging. A network whose authority accepts provider assertions must list at least one timestamp authority with `NumberRequiredTSAs ≥ 1`: without tokens, `ReceivedAt` would be the signing time and every request would have to arrive within 5 minutes of `issuedAt`. `ReceivedAt` is only a per-side fallback for missing tokens (e.g. TSA outage), and any fallback sends the request to review. Voter apps request tokens through a network proxy or an ECN-run timestamp authority, never directly, so no third party sees each voter's address and time. Timestamp tokens stop backdating but not use of a stolen key before revocation, so **a revoked provider key always sends the request to review**.
 2. **Batch approval re-checks.** Clean status is an intake snapshot. Batch signing re-runs `registrationDecisionBlockers`, the `subjectRef` duplicate check against approved registrants, and dedupes within the batch. Unreadable guard → hold, never approve.
 3. **Election checks bound to their election** (`electionId` in `binding` and check 2).
 4. **Biometric companion on every route.** `face`, `liveness`, `injection` mandatory for every route and purpose. The e-passport chip photo (DG2) is a face reference. `chip` (passive authentication) and `anti-clone` (AA or CA) are separate checks; a chip without `anti-clone` never reaches the clean queue alone.
@@ -25,8 +25,8 @@ Status: 11 Dec 2026. Branch `docs/registration-identity-plan` (based on `feat/br
 
 Each step is independent of provider and agency agreements, which are still open.
 
-1. **Schema version 6** (`packages/vote-core/schema/registration.qsql`): `VerificationProviderKey` with revoke; `'assertion'` match method; checklist vocabulary; staging column for submission tokens (outside every digest, like `ReceivedAt`); `ElectionIdentityCheckPolicy`.
-2. **Timestamp tokens**: a current RFC 3161 client and verifier (the old one is in `packages/vote-core/oldsrc/structs/timestamp-*.ts`, not in use). `Network.TimestampAuthorities` needs trust anchors, not just URLs.
+1. **Schema version 6** (`packages/vote-core/schema/registration.qsql`): `VerificationProviderKey` with revoke; `'assertion'` match method; checklist vocabulary; staging column for submission tokens (outside every digest, like `ReceivedAt`); `ElectionIdentityCheckPolicy`; the rule that a network with a provider key lists at least one timestamp authority (`NumberRequiredTSAs ≥ 1`).
+2. **Timestamp tokens**: a current RFC 3161 client and verifier (the old one is in `packages/vote-core/oldsrc/structs/timestamp-*.ts`, not in use). `Network.TimestampAuthorities` needs trust anchors, not just URLs, and the network needs a timestamp proxy entry for voter apps.
 3. **Assertion verifier**: the contract section 6 checks, engine-side (constraints cannot read sealed payloads), with tests per check and per purpose.
 4. **`subjectRef` index** (7.2 option a) and duplicate signals, including within-batch.
 5. **Association carrier** (7.6).
@@ -45,7 +45,7 @@ A test provider (signing assertions with a local key) is enough to drive steps 1
 
 ## Open, needs ECN or agencies
 
-Contract section 9 and technical plan section 16. The ones that block design choices: `subjectRef` normalization (contract open item 1), chip-only approval (plan question 4), re-verification reference R1/R2/R3 (plan question 7), which timestamp authorities (contract open item 7).
+Contract section 9 and technical plan section 16. The ones that block design choices: `subjectRef` normalization (contract open item 1), chip-only approval (plan question 4), re-verification reference R1/R2/R3 (plan question 7), which timestamp authorities, and who runs the voter-app timestamp proxy (contract open item 7).
 
 ## Loose ends
 
