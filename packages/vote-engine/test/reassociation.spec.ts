@@ -633,6 +633,11 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(await count(`select count(*) as n from PeerSigning where PeerId = '${PEER_ID}'`)).to.be.greaterThan(0)
       const notices = (await transport.readDecisionRecords()).filter((d) => d.requestId === requestId).map((d) => d.status).sort()
       expect(notices, 'the voter sees the phone-signed c and a notices').to.deep.equal(['a', 'c'])
+      const activity = await config().getPeerSigningActivity(fixture.auth.authority.id)
+      expect(activity).to.have.length(1)
+      expect(activity[0]!.peerId).to.equal(PEER_ID)
+      expect(activity[0]!.signedCount).to.be.greaterThan(0)
+      expect(activity[0]!.lastSignedAt).to.match(/Z$/)
     })
 
     it('PS2 a peer session is refused by a vrg table outside the route (the intake policy)', async () => {

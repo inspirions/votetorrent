@@ -188,6 +188,18 @@ export class AuthorityConfigEngine implements IAuthorityConfigEngine {
     return out
   }
 
+  async getPeerSigningActivity (authorityId: string): Promise<Array<{ peerId: string, signedCount: number, lastSignedAt: string }>> {
+    if (!this.ctx) return []
+    const out: Array<{ peerId: string, signedCount: number, lastSignedAt: string }> = []
+    for await (const row of this.ctx.db.eval(
+      'select PeerId, count(*) as n, max(SignedAt) as last from PeerSigning where AuthorityId = :authorityId group by PeerId order by PeerId',
+      { authorityId }
+    )) {
+      out.push({ peerId: String(row.PeerId), signedCount: Number(row.n), lastSignedAt: String(row.last) })
+    }
+    return out
+  }
+
   private async insertPeerKey (authorityId: string, peerId: string, signingKey: string, tid: number, sign: (digest: Uint8Array) => Promise<Signature>): Promise<void> {
     const ctx = this.ctx!
     const nonce = await seedSignedMutation(ctx, authorityId, 'cap', tid, PEER_KEY_DIGEST, { tid, authorityId, peerId, signingKey }, sign)

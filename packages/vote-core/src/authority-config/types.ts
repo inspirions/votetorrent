@@ -27,6 +27,11 @@ export interface IAuthorityConfigEngine {
   setAuthorityPeerKey?(authorityId: string, peerId: string, signingKey: string, signatureOrCallback: SignatureOrCallback): Promise<void>
   /** Schema version 5: the recorded signing keys of the authority's peers. */
   getAuthorityPeerKeys?(authorityId: string): Promise<Array<{ peerId: string, signingKey: string }>>
+  /**
+   * Schema version 5: what each serving phone signed on the automatic route: how many writes and
+   * when it last signed (ISO-Z). Peers that never signed are absent.
+   */
+  getPeerSigningActivity?(authorityId: string): Promise<Array<{ peerId: string, signedCount: number, lastSignedAt: string }>>
 
   addPollingDevice(
     authorityId: string,
