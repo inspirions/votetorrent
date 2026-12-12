@@ -157,6 +157,7 @@ export const CLI01_VERB_INVENTORY: readonly InventoryEntry[] = Object.freeze([
   entry('List the cadre owner keys', 'officer', 'owners', 'not-in-run'),
   entry('Read the sync state: commits no other member holds yet (the sync chip)', 'officer', 'sync-status', 'not-in-run'),
   entry('Run one serving-phone pass: automatic device changes signed with this daemon\'s key', 'officer', 'serving-pass', 'not-in-run'),
+  entry('Set the device-change review mode: manual, or automatic for code-matched changes', 'officer', 'set-reassociation-mode', 'not-in-run'),
   entry("Write this peer's owner public key to a 0600 `--key-file`", 'officer', 'owner-key', 'not-in-run'),
   entry('Add an owner key from a 0600 `--key-file`', 'officer', 'add-owner', 'not-in-run'),
   entry('Remove an owner (never the last one)', 'officer', 'remove-owner', 'not-in-run'),
@@ -191,7 +192,7 @@ export const SCENARIO_VERBS: Readonly<Record<string, readonly string[]>> = Objec
     'served-authorities', 'serve-authority', 'unserve-authority'
   ]),
   election: Object.freeze(['elections', 'revise-election', 'withdraw-ballot', 'registration-policy', 'set-registration-field', 'remove-registration-field', 'use-default-registration-fields', 'set-disclosure-policy', 'remove-disclosure-policy', 'set-attestation-policy', 'remove-attestation-policy']),
-  continuity: Object.freeze(['registrants', 'registrant', 'access-history', 'set-registrant-status', 'associations', 'remove-association', 'attestation-challenges', 'remove-attestation-challenge', 'reassociations', 'reassociation-review', 'approve-reassociation', 'reject-reassociation']),
+  continuity: Object.freeze(['set-reassociation-mode', 'serving-pass', 'registrants', 'registrant', 'access-history', 'set-registrant-status', 'associations', 'remove-association', 'attestation-challenges', 'remove-attestation-challenge', 'reassociations', 'reassociation-review', 'approve-reassociation', 'reject-reassociation']),
   keys: Object.freeze(['user', 'add-key', 'revoke-key', 'revise-user', 'replace-signing-key', 'renew-intake-key', 'export-founding-bundle', 'inspect-founding-bundle', 'import-founding-bundle']),
   dashboard: Object.freeze(['paired-browsers', 'revoke-browser', 'network-stats', 'transparency-stats', 'owners', 'owner-key', 'add-owner', 'remove-owner', 'sync-status', 'bridge-config', 'set-bridge-url', 'bridge-sync']),
   reads: Object.freeze(['election', 'user-history', 'disclosure-preview', 'association-requests']),
@@ -212,16 +213,7 @@ export const SUPPORT_VERBS: readonly SupportEntry[] = Object.freeze([
   Object.freeze({ role: 'voter', verb: 'stop', source: '67-23 common verb; called by the launcher' })
 ])
 
-/**
- * Verbs of a design still awaiting approval, that no CLI scenario drives yet: each names where it is
- * proven instead. Kept apart from the scenario lists so a scenario never claims a verb it doesn't run.
- */
-export const PROPOSAL_VERBS: readonly NotInRunEntry[] = Object.freeze([
-  Object.freeze({ role: 'officer' as Role, verb: 'serving-pass', reason: 'schema version 5 proposal (feat/peer-device-approvals): proven by vote-engine PS1-PS4 and the workflows serving-phone-pass spec; no vt verb sets an automatic intake policy yet' })
-])
-
 export const NOT_IN_RUN: readonly NotInRunEntry[] = Object.freeze([
-  ...PROPOSAL_VERBS,
   Object.freeze({ role: 'officer', verb: 'join', reason: 'a one-officer election has no second officer; proven by 67-24 ctl test' }),
   Object.freeze({ role: 'keyholder', verb: 'capability', reason: 'a keyholder mints no voter code, so the run reads the capability on the officer only' }),
   ...(['governance', 'election', 'continuity', 'keys', 'dashboard', 'reads'] as const).flatMap((scenario) =>

@@ -7,7 +7,6 @@ import { LEG_VERBS } from '../src/run/leg-verbs.js'
 import {
   CLI01_VERB_INVENTORY,
   NOT_IN_RUN,
-  PROPOSAL_VERBS,
   SCENARIO_VERBS,
   SUPPORT_VERBS,
   checkCommandsLogCoverage,
@@ -41,8 +40,8 @@ describe('run: verb coverage', function () {
     const counts: Record<string, number> = { officer: 0, keyholder: 0, voter: 0 }
     for (const e of CLI01_VERB_INVENTORY) counts[e.role] = (counts[e.role] ?? 0) + 1
     // 1.1.2: + sync-status (stall scenarios), certify-election and certifications (schema version 3).
-    // + serving-pass (schema version 5 proposal)
-    expect(counts).to.deep.equal({ officer: 98, keyholder: 7, voter: 20 })
+    // + serving-pass and set-reassociation-mode (schema version 5 proposal; the continuity scenario spec)
+    expect(counts).to.deep.equal({ officer: 99, keyholder: 7, voter: 20 })
     const pairs = CLI01_VERB_INVENTORY.map((e) => `${e.role} ${e.verb}`)
     expect(new Set(pairs).size).to.equal(pairs.length)
     // the inventory is derived from the landed registries: every registered verb except the daemon support verbs
@@ -90,8 +89,7 @@ describe('run: verb coverage', function () {
       ...SCENARIO_VERBS.voterReads!.map((v) => `voter ${v}`),
       ...SCENARIO_VERBS.keyholderStatus!.map((v) => `keyholder ${v}`),
       ...SCENARIO_VERBS.voterContinuity!.map((v) => `voter ${v}`),
-      ...SCENARIO_VERBS.voterReceipt!.map((v) => `voter ${v}`),
-      ...PROPOSAL_VERBS.map((e) => `${e.role} ${e.verb}`)
+      ...SCENARIO_VERBS.voterReceipt!.map((v) => `voter ${v}`)
     ])
     for (const e of excused) expect(NOT_IN_RUN.map((n) => `${n.role} ${n.verb}`)).to.include(e)
     expect(Object.values(LEG_VERBS).some((e) => NOT_IN_RUN.some((n) => n.role === e.role && n.verb === e.verb))).to.equal(false)
