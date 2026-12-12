@@ -106,14 +106,17 @@ listed as one of the authority's peers.
 6. **Scope:** only device changes for voters who are already registered (today's automatic route,
    recommended), or also first-time device association at registration?
 
-## Effort and checks once approved
+## Built on `feat/peer-device-approvals` (all recommended choices)
 
-- Schema version 5 (two tables, seven widened checks), the engine's peer-signing path, the serving
-  phone's key and background pass, visibility, and a `vt` counterpart.
-- Real-schema specs:
-  - a listed phone completes an automatic change;
-  - a removed phone, or a phone whose key is unregistered, is refused at every one of the five writes;
-  - a peer session is refused by every other 'vrg' table (registration decisions, policy, bridge keys);
-  - a manual-policy authority refuses peer writes.
-- The schema upgrade harness, a `vt run workflows` leg for an automatic change, and a check on phones.
-- Roughly two to three days of work.
+| Piece | State |
+|---|---|
+| Schema version 5: `AuthorityPeerKey`, `PeerSigning`, seven widened checks | built; real-schema specs PS1–PS4 pass |
+| Engine: peer signer, recording and revoking a phone's key, per-phone approval activity | built and tested |
+| Phone: its own no-fingerprint key, recorded when it starts serving (one officer prompt) | built and tested |
+| Phone: the serving pass every 3 minutes while the app is open | built and tested |
+| Authority Peers: what each phone approved | built |
+| vt: `serve-authority --approve-device-changes`, `serving-pass` | built; no vt verb sets an automatic intake policy yet, so no CLI scenario reaches the route |
+| Schema upgrade harness, full suites, a check on phones | waiting for a turn on the shared laptop; phones need the founder |
+
+Not in this branch: the registrant's access history and the transparency statistics don't yet say
+"approved automatically by <phone>". Authority Peers does show each phone's count and last approval.
