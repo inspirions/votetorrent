@@ -349,6 +349,9 @@ const resources = {
 			certificationTallyLabel: 'Certified tally',
 			chipCertify: 'Certify',
 			serveAuthorityTitle: 'Serve {{name}} from this phone',
+			serveAuthorityApprovesDeviceChanges:
+				"Approves voters' automatic device changes on its own while it serves (no fingerprint). Removing the phone stops it.",
+			serveAuthorityEnableDeviceApprovals: 'Approve automatic device changes from this phone',
 			authorityPeerAddThisPhone: 'Add this phone',
 			authorityPeerStatusLabel: 'Status',
 			authorityPeerThisPhone: 'This phone',
@@ -2091,6 +2094,9 @@ const resources = {
 			certificationTallyLabel: 'Recuento certificado',
 			chipCertify: 'Certificar',
 			serveAuthorityTitle: 'Atender {{name}} desde este teléfono',
+			serveAuthorityApprovesDeviceChanges:
+				'Aprueba por sí solo los cambios automáticos de dispositivo de los votantes mientras atiende (sin huella). Quitar el teléfono lo detiene.',
+			serveAuthorityEnableDeviceApprovals: 'Aprobar cambios automáticos de dispositivo desde este teléfono',
 			authorityPeerAddThisPhone: 'Agregar este teléfono',
 			authorityPeerStatusLabel: 'Estado',
 			authorityPeerThisPhone: 'Este teléfono',
