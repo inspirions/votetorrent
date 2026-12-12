@@ -243,10 +243,14 @@ describe('admin flows on the election rig: loopback relay', function () {
     const sent = await okAt(v5Dir, 'voter', 'reassociate', { network: H, codeFile, tokenFile: v5Token }, 900_000)
     const requestId = String(sent.requestId)
     // Only serving-pass acts on the officer side: it imports the request and the answer itself.
+    const passes: Array<Record<string, unknown>> = []
     const progress = await until('v5 approved by the serving daemon', async () => {
       const pass = await officer('serving-pass', intake(), 300_000)
       expect(pass.errors).to.be.a('number')
-      return okAt(v5Dir, 'voter', 'reassociate-advance', { network: H, request: requestId, tokenFile: v5Token }, 900_000)
+      passes.push(pass)
+      const advanced = await okAt(v5Dir, 'voter', 'reassociate-advance', { network: H, request: requestId, tokenFile: v5Token }, 900_000)
+      // on a timeout the message carries the voter's view and the passes that did something (counts only)
+      return { ...advanced, progress: advanced.progress, passes: passes.filter((p) => Number(p.imported) + Number(p.errors) + Number(p.challengesIssued) + Number(p.associated) + Number(p.rejected) + Number(p.awaitingReview) > 0 || p.passRan !== true).slice(-6), lastPass: pass }
     }, (v) => (v.progress as { kind: string }).kind === 'approved')
     expect((progress.progress as { kind: string }).kind).to.equal('approved')
     const retired = await until('v2 retired', () => okAt(rig.peerDir('v2'), 'voter', 'device-retired', { network: H }), (v) => v.retired === true)

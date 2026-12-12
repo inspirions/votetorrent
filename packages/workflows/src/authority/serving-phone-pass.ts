@@ -60,7 +60,9 @@ export async function runServingPhonePass(authorityId: string, deps: ServingPhon
   const { association } = deps.createTransports({ opener, decisionSigner: { authorityId, sign: deps.peerSign } })
   const engine = await deps.getEngine<PassAssociationEngine>('association')
   let summary: ReassociationProcessingSummary | undefined
-  const report = await runAssociationSync<P2pStagedAssociationRequest, P2pStagedAttestation>({
+  let report: TransportSyncReport
+  try {
+  report = await runAssociationSync<P2pStagedAssociationRequest, P2pStagedAttestation>({
     readStagedRequests: async () => (await association.readStagedRequestsReport()).delivered.filter((doc) => doc.init.authorityId === authorityId),
     readStagedAttestations: async () => (await association.readStagedAttestationsReport()).delivered,
     requestIdOf: (doc) => doc.requestId,
@@ -76,5 +78,14 @@ export async function runServingPhonePass(authorityId: string, deps: ServingPhon
       summary = await engine.processPendingReassociations(authorityId, deps.peerSign, association, opener as unknown as ReassociationOpener)
     },
   })
+  } finally {
+    // Every pass opens its own transports; close them, as the officer peer sync does, so a phone that
+    // runs this every few minutes never holds one session per pass.
+    try {
+      await (association as { close?: () => unknown }).close?.()
+    } catch {
+      // best effort: never logs
+    }
+  }
   return { ...report, ...(summary ? { summary } : {}) }
 }

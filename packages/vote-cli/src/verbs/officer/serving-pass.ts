@@ -30,9 +30,15 @@ export async function runServingPass(ctx: OfficerVerbContext, args: Record<strin
   })
   return {
     imported: result.imported,
+    pending: result.pending,
     errors: result.errorItemIds.length,
+    // false when the automatic pass itself threw (its error is counted in errors, never shown)
+    passRan: result.summary !== undefined,
     challengesIssued: result.summary?.challengesIssued ?? 0,
     associated: result.summary?.associated ?? 0,
+    rejected: result.summary?.rejected ?? 0,
+    awaitingReview: result.summary?.awaitingReview ?? 0,
+    publishFailures: result.summary?.publishFailures ?? 0,
     ms: elapsedMs(t0)
   }
 }

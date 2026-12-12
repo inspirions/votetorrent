@@ -11,7 +11,8 @@ describe('serving-phone pass (schema version 5)', () => {
         { requestId: 'mine', init: { authorityId: 'A' }, requesterKey: 'k', signature: {} },
         { requestId: 'other', init: { authorityId: 'B' }, requesterKey: 'k', signature: {} }
       ], unreadable: [] }),
-      readStagedAttestationsReport: async () => ({ delivered: [], unreadable: [] })
+      readStagedAttestationsReport: async () => ({ delivered: [], unreadable: [] }),
+      close: async () => { calls.push('close') }
     }
     const engine = {
       getAssociationRequest: async () => undefined,
@@ -32,7 +33,7 @@ describe('serving-phone pass (schema version 5)', () => {
   it('imports only this authority\'s requests, runs only the re-association pass, and signs notices with the phone', async () => {
     const r = rig()
     const result = await runServingPhonePass('A', r.deps)
-    expect(r.calls).to.deep.equal(['import A', 'reassociate true'])
+    expect(r.calls, 'the transport is closed at the end of every pass').to.deep.equal(['import A', 'reassociate true', 'close'])
     expect(r.decisionSign(), 'the voter-facing notices are signed by the phone').to.equal(r.peerSign)
     expect(result.summary).to.deep.equal({ challengesIssued: 1, associated: 0 })
   })

@@ -614,6 +614,10 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
     it('PS1 a listed phone with a recorded key completes a code-matched device change with no officer signature', async () => {
       expect(await config().getAuthorityPeerKeys(fixture.auth.authority.id)).to.deep.equal([{ peerId: PEER_ID, signingKey: peerKeys.publicHex }])
       const { registrantId, code } = await approveRegistration()
+      // The voter's current device, approved by an officer: the phone's change must retire it.
+      const deviceA = randomTestKeyPair()
+      const challengeA = await associationEngine.issueAttestationChallenge(registrantId, deviceA.publicHex, officerSign)
+      await associationEngine.associate({ registrantId, deviceKey: deviceA.publicHex, nonce: challengeA.nonce, attestation: makeDeviceAttestation() }, officerSign)
       // The phone also signs the decision notices it publishes for the voter ('c', then 'a').
       const transport = buildAssociationTransport(fixture, { decisionSigner: { authorityId: fixture.auth.authority.id, sign: peerSign } })
       const deviceB = randomTestKeyPair()
@@ -627,7 +631,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       await stageSentinelAttestation(transport, requestId, deviceB, makeDeviceAttestation())
       const second = await associationEngine.processPendingReassociations(fixture.auth.authority.id, peerSign, transport, fixture.opener)
       expect(second.associated).to.equal(1)
-      expect((await associationEngine.getAssociations(registrantId)).map((a) => a.deviceKey)).to.deep.equal([deviceB.publicHex])
+      expect((await associationEngine.getAssociations(registrantId)).map((a) => a.deviceKey), 'the old device is retired by the phone').to.deep.equal([deviceB.publicHex])
       expect(peerCalls, 'the phone signed every write').to.be.greaterThan(0)
       expect(await count('select count(*) as n from AdminSigning'), 'no officer session was opened').to.equal(adminBefore)
       expect(await count(`select count(*) as n from PeerSigning where PeerId = '${PEER_ID}'`)).to.be.greaterThan(0)

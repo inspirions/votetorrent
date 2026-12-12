@@ -54,10 +54,13 @@ listed as one of the authority's peers.
    Signature)`. Its own check requires a valid signature by a key in `AuthorityPeerKey` for a phone
    still listed in `AuthorityPeer`. It deliberately has **no** link to `AdminSigning` or
    `AdminSignature`, so it can never stand in for an officer anywhere else.
-3. **Seven checks widened, nothing else.** Each write in the table above (counting the challenge's
+3. **Eight checks widened, nothing else.** Each write in the table above (counting the challenge's
    insert and its delete separately) becomes "an officer session that reached its threshold, **or** a
    peer signing session over the same digest". So does the staged decision notice the voter's phone
-   reads (`AssociationDecision`), for the 'c' and 'a' notices only. All of these hold only while:
+   reads (`AssociationDecision`), for the 'c' and 'a' notices only. So does retiring the voter's old
+   device (the `Association` delete), and only while a challenge is open for the same voter on
+   another device, so a phone can't remove a device outside a device change. All of these hold only
+   while:
    - the authority's latest intake policy says re-association is automatic;
    - its latest administration needs one 'vrg' signature.
 
@@ -78,7 +81,7 @@ listed as one of the authority's peers.
 - **Smallest blast radius.** A stolen serving phone can approve device changes for registered voters
   while the policy is automatic. It can't register voters, change policy, approve elections or touch
   keys. Removing the phone from Authority Peers revokes it.
-- **Existing networks keep working.** Two new tables and seven widened checks: every existing row
+- **Existing networks keep working.** Two new tables and eight widened checks: every existing row
   still passes, so it applies to existing networks like schema version 3 did (it becomes version 5).
 
 ## Alternatives considered
@@ -110,13 +113,14 @@ listed as one of the authority's peers.
 
 | Piece | State |
 |---|---|
-| Schema version 5: `AuthorityPeerKey`, `PeerSigning`, seven widened checks | built; real-schema specs PS1–PS4 pass |
+| Schema version 5: `AuthorityPeerKey`, `PeerSigning`, eight widened checks | built; real-schema specs PS1–PS4 pass (PS1 retires the voter's earlier device) |
 | Engine: peer signer, recording and revoking a phone's key, per-phone approval activity | built and tested |
 | Phone: its own no-fingerprint key, recorded when it starts serving (one officer prompt) | built and tested |
 | Phone: the serving pass every 3 minutes while the app is open | built and tested |
 | Authority Peers: what each phone approved | built |
 | A voter's access history: "Device …x approved automatically by phone …y" (from the device's `Association` signer and the phone's `PeerSigning` rows, kept after removal) | built and tested |
-| vt: `set-reassociation-mode`, `serve-authority --approve-device-changes`, `serving-pass` | built; the loopback rig drives the route end to end (a new device re-associates, `serving-pass` alone approves it), not yet run |
-| Schema upgrade harness, full suites, the loopback rig, a check on phones | waiting for a turn on the shared laptop; phones need the founder |
+| vt: `set-reassociation-mode`, `serve-authority --approve-device-changes`, `serving-pass` | built; the loopback rig drives the route end to end and passes: a new device re-associates with another voter's code, `serving-pass` alone approves it and retires the old device |
+| Schema upgrade harness, full suites, the loopback rig | pass (engine 4253, CLI 540, workflows 356, Authority 5546, Voter 3633, harness 6; rig: the other 13 cases, and the automatic case rerun alone after its fix) |
+| A check on phones | waiting; phones need the founder |
 
 Not in this branch: the transparency statistics don't count automatic approvals separately.

@@ -3237,6 +3237,34 @@ declare schema main
 							context.Tid, old.RegistrantId, old.DeviceKey, 'delete'
 						)
 			)
+			-- Schema version 5: or a serving phone retiring the voter's old device inside an automatic
+			-- device change: only while a challenge is open for the same voter on another device.
+			or exists (
+				select 1 from PeerSigning P
+					join AuthorityPeerKey K on K.AuthorityId = P.AuthorityId and K.PeerId = P.PeerId and K.SigningKey = P.SignerKey
+					join AuthorityPeer AP on AP.AuthorityId = P.AuthorityId and AP.PeerId = P.PeerId
+					where P.Nonce = context.SigningNonce
+						and P.AuthorityId = (select R2.AuthorityId from Registrant R2 where R2.Id = old.RegistrantId)
+						and P.Digest = Digest(context.Tid, old.RegistrantId, old.DeviceKey, 'delete')
+						and exists (select 1 from AttestationChallenge C where C.RegistrantId = old.RegistrantId and C.DeviceKey <> old.DeviceKey)
+						and exists (
+							select 1 from AuthorityIntakePolicy IP
+								where IP.AuthorityId = (select R2.AuthorityId from Registrant R2 where R2.Id = old.RegistrantId)
+									and IP.ReassociationMode = 'automatic'
+									and IP.Revision = (select max(IP2.Revision) from AuthorityIntakePolicy IP2 where IP2.AuthorityId = (select R2.AuthorityId from Registrant R2 where R2.Id = old.RegistrantId))
+						)
+						-- 'vrg' threshold 1 on the latest uncancelled administration (deterministic: no datetime('now') in a CHECK).
+						and not exists (
+							select 1 from Admin A
+								where A.AuthorityId = (select R2.AuthorityId from Registrant R2 where R2.Id = old.RegistrantId)
+									and not exists (select 1 from AdminCancellation AC where AC.AuthorityId = A.AuthorityId and AC.AdminEffectiveAt = A.EffectiveAt)
+									and not exists (
+										select 1 from Admin B where B.AuthorityId = A.AuthorityId and B.EffectiveAt > A.EffectiveAt
+											and not exists (select 1 from AdminCancellation BC where BC.AuthorityId = B.AuthorityId and BC.AdminEffectiveAt = B.EffectiveAt)
+									)
+									and exists (select 1 from json_each(A.ThresholdPolicies) where json_extract(value, '$.policy') = 'vrg' and cast(json_extract(value, '$.threshold') as integer) > 1)
+						)
+			)
 		)
 	)
 		with context ( SigningNonce text, Tid int, now datetime );
