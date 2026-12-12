@@ -115,8 +115,8 @@ listed as one of the authority's peers.
 | Phone: its own no-fingerprint key, recorded when it starts serving (one officer prompt) | built and tested |
 | Phone: the serving pass every 3 minutes while the app is open | built and tested |
 | Authority Peers: what each phone approved | built |
-| vt: `serve-authority --approve-device-changes`, `serving-pass` | built; no vt verb sets an automatic intake policy yet, so no CLI scenario reaches the route |
-| Schema upgrade harness, full suites, a check on phones | waiting for a turn on the shared laptop; phones need the founder |
+| A voter's access history: "Device …x approved automatically by phone …y" (from the device's `Association` signer and the phone's `PeerSigning` rows, kept after removal) | built and tested |
+| vt: `set-reassociation-mode`, `serve-authority --approve-device-changes`, `serving-pass` | built; the loopback rig drives the route end to end (a new device re-associates, `serving-pass` alone approves it), not yet run |
+| Schema upgrade harness, full suites, the loopback rig, a check on phones | waiting for a turn on the shared laptop; phones need the founder |
 
-Not in this branch: the registrant's access history and the transparency statistics don't yet say
-"approved automatically by <phone>". Authority Peers does show each phone's count and last approval.
+Not in this branch: the transparency statistics don't count automatic approvals separately.
