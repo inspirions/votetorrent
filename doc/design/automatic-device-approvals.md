@@ -1,7 +1,8 @@
 # Automatic device approvals by a serving phone (design, for decision)
 
-Status: **proposal. Nothing here is built.** No schema or signing code changes until the founder
-approves this in the working session.
+Status: **proposal.** A working implementation of the recommended options is on the branch
+`feat/peer-device-approvals` (schema version 5), kept off `feat/VoterConnectNetwork` and the tester
+APKs until the founder approves. Choosing differently means reworking or dropping that branch.
 
 ## What the docs ask for
 
@@ -53,11 +54,15 @@ listed as one of the authority's peers.
    Signature)`. Its own check requires a valid signature by a key in `AuthorityPeerKey` for a phone
    still listed in `AuthorityPeer`. It deliberately has **no** link to `AdminSigning` or
    `AdminSignature`, so it can never stand in for an officer anywhere else.
-3. **Five checks widened, nothing else.** Each check in the table above becomes "an officer session
-   that reached its threshold, **or** a peer signing session over the same digest". That holds only
-   when the authority's current intake policy says re-association is automatic. Every other table keeps
-   accepting officer sessions only. New tables accept peers only if written to: the change is
-   fail-closed.
+3. **Seven checks widened, nothing else.** Each write in the table above (counting the challenge's
+   insert and its delete separately) becomes "an officer session that reached its threshold, **or** a
+   peer signing session over the same digest". So does the staged decision notice the voter's phone
+   reads (`AssociationDecision`), for the 'c' and 'a' notices only. All of these hold only while:
+   - the authority's latest intake policy says re-association is automatic;
+   - its latest administration needs one 'vrg' signature.
+
+   A peer may approve, never reject. Every other table keeps accepting officer sessions only, and a new
+   table accepts peers only if written to: the change is fail-closed.
 4. **The serving phone runs the automatic route itself.** While it serves and the app is open, it runs
    the existing re-association pass every few minutes (and on each sync), signing with the peer key
    instead of an officer's. Requests the rules don't make automatic stay where they are today: in the
@@ -69,11 +74,11 @@ listed as one of the authority's peers.
 ### Why this shape
 
 - **Fail-closed.** Peers are accepted only where a check names them, so a forgotten table refuses a
-  peer instead of trusting it. The alternative (pieces A below) has the opposite failure mode.
-- **Smallest blast radius.** A stolen serving phone can approve device changes that already carry a
-  matching registration code. It can't register voters, change policy, approve elections or touch
+  peer instead of trusting it. The alternative (A below) has the opposite failure mode.
+- **Smallest blast radius.** A stolen serving phone can approve device changes for registered voters
+  while the policy is automatic. It can't register voters, change policy, approve elections or touch
   keys. Removing the phone from Authority Peers revokes it.
-- **Existing networks keep working.** Two new tables and five widened checks: every existing row
+- **Existing networks keep working.** Two new tables and seven widened checks: every existing row
   still passes, so it applies to existing networks like schema version 3 did (it becomes version 5).
 
 ## Alternatives considered
@@ -103,7 +108,7 @@ listed as one of the authority's peers.
 
 ## Effort and checks once approved
 
-- Schema version 5 (two tables, six widened checks), the engine's peer-signing path, the serving
+- Schema version 5 (two tables, seven widened checks), the engine's peer-signing path, the serving
   phone's key and background pass, visibility, and a `vt` counterpart.
 - Real-schema specs:
   - a listed phone completes an automatic change;

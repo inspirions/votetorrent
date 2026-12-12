@@ -293,7 +293,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
   }
 
   let associationStrandSeq = 0
-  function buildAssociationTransport (fx: P2pStagingFixture, opts?: { opener?: ReassociationOpener }): P2pAssociationTransport {
+  function buildAssociationTransport (fx: P2pStagingFixture, opts?: { opener?: ReassociationOpener, decisionSigner?: typeof fx.decisionSigner }): P2pAssociationTransport {
     associationStrandSeq += 1
     const port = fx.makePort()
     return new P2pAssociationTransport({
@@ -306,7 +306,7 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       strandId: `reassoc-assoc-strand-${associationStrandSeq}`,
       sealer: fx.sealer,
       opener: (opts?.opener as typeof fx.opener | undefined) ?? fx.opener,
-      decisionSigner: fx.decisionSigner
+      decisionSigner: opts?.decisionSigner ?? fx.decisionSigner
     })
   }
 
@@ -614,7 +614,8 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
     it('PS1 a listed phone with a recorded key completes a code-matched device change with no officer signature', async () => {
       expect(await config().getAuthorityPeerKeys(fixture.auth.authority.id)).to.deep.equal([{ peerId: PEER_ID, signingKey: peerKeys.publicHex }])
       const { registrantId, code } = await approveRegistration()
-      const transport = buildAssociationTransport(fixture)
+      // The phone also signs the decision notices it publishes for the voter ('c', then 'a').
+      const transport = buildAssociationTransport(fixture, { decisionSigner: { authorityId: fixture.auth.authority.id, sign: peerSign } })
       const deviceB = randomTestKeyPair()
       const requestId = await submitSentinelRequest(transport, deviceB, { registrationCode: code })
       const adminBefore = await count('select count(*) as n from AdminSigning')
@@ -630,6 +631,8 @@ describe('re-association driver (62-18 Task 3, D-40/D-41/D-45/D-46)', function (
       expect(peerCalls, 'the phone signed every write').to.be.greaterThan(0)
       expect(await count('select count(*) as n from AdminSigning'), 'no officer session was opened').to.equal(adminBefore)
       expect(await count(`select count(*) as n from PeerSigning where PeerId = '${PEER_ID}'`)).to.be.greaterThan(0)
+      const notices = (await transport.readDecisionRecords()).filter((d) => d.requestId === requestId).map((d) => d.status).sort()
+      expect(notices, 'the voter sees the phone-signed c and a notices').to.deep.equal(['a', 'c'])
     })
 
     it('PS2 a peer session is refused by a vrg table outside the route (the intake policy)', async () => {
