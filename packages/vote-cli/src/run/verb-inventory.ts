@@ -156,6 +156,7 @@ export const CLI01_VERB_INVENTORY: readonly InventoryEntry[] = Object.freeze([
   entry('Read the registration transparency counts', 'officer', 'transparency-stats', 'not-in-run'),
   entry('List the cadre owner keys', 'officer', 'owners', 'not-in-run'),
   entry('Read the sync state: commits no other member holds yet (the sync chip)', 'officer', 'sync-status', 'not-in-run'),
+  entry('Run one serving-phone pass: automatic device changes signed with this daemon\'s key', 'officer', 'serving-pass', 'not-in-run'),
   entry("Write this peer's owner public key to a 0600 `--key-file`", 'officer', 'owner-key', 'not-in-run'),
   entry('Add an owner key from a 0600 `--key-file`', 'officer', 'add-owner', 'not-in-run'),
   entry('Remove an owner (never the last one)', 'officer', 'remove-owner', 'not-in-run'),
@@ -211,7 +212,16 @@ export const SUPPORT_VERBS: readonly SupportEntry[] = Object.freeze([
   Object.freeze({ role: 'voter', verb: 'stop', source: '67-23 common verb; called by the launcher' })
 ])
 
+/**
+ * Verbs of a design still awaiting approval, that no CLI scenario drives yet: each names where it is
+ * proven instead. Kept apart from the scenario lists so a scenario never claims a verb it doesn't run.
+ */
+export const PROPOSAL_VERBS: readonly NotInRunEntry[] = Object.freeze([
+  Object.freeze({ role: 'officer' as Role, verb: 'serving-pass', reason: 'schema version 5 proposal (feat/peer-device-approvals): proven by vote-engine PS1-PS4 and the workflows serving-phone-pass spec; no vt verb sets an automatic intake policy yet' })
+])
+
 export const NOT_IN_RUN: readonly NotInRunEntry[] = Object.freeze([
+  ...PROPOSAL_VERBS,
   Object.freeze({ role: 'officer', verb: 'join', reason: 'a one-officer election has no second officer; proven by 67-24 ctl test' }),
   Object.freeze({ role: 'keyholder', verb: 'capability', reason: 'a keyholder mints no voter code, so the run reads the capability on the officer only' }),
   ...(['governance', 'election', 'continuity', 'keys', 'dashboard', 'reads'] as const).flatMap((scenario) =>
