@@ -74,7 +74,7 @@ listed as one of the authority's peers.
   matching registration code. It can't register voters, change policy, approve elections or touch
   keys. Removing the phone from Authority Peers revokes it.
 - **Existing networks keep working.** Two new tables and five widened checks: every existing row
-  still passes, so it applies to existing networks like schema version 3 did (it becomes version 4).
+  still passes, so it applies to existing networks like schema version 3 did (it becomes version 5).
 
 ## Alternatives considered
 
@@ -103,7 +103,7 @@ listed as one of the authority's peers.
 
 ## Effort and checks once approved
 
-- Schema version 4 (two tables, five widened checks), the engine's peer-signing path, the serving
+- Schema version 5 (two tables, six widened checks), the engine's peer-signing path, the serving
   phone's key and background pass, visibility, and a `vt` counterpart.
 - Real-schema specs:
   - a listed phone completes an automatic change;
